@@ -1,0 +1,185 @@
+import { convertFileSrc, invoke } from '@tauri-apps/api/core'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { heroAsset } from './data/mock'
+import type { AppearanceSettings, PageBackgrounds, ProfileSettings, ReaderSettings, ShortcutSettings } from './types'
+import { DEFAULT_SHORTCUTS, mergedShortcuts, type ShortcutMap } from './shortcuts'
+import { cloneAppearance, DEFAULT_APPEARANCE } from './appearance'
+import { DEFAULT_READER_SETTINGS } from './reader'
+
+export type BackgroundKind = 'home' | 'checkIn' | 'galgame' | 'bookshelf' | 'music'
+
+type Preferences = {
+  background: string
+  checkInBackground: string
+  galgameBackground: string
+  bookshelfBackground: string
+  musicBackground: string
+  nickname: string
+  avatar: string
+  reduceMotion: boolean
+  shortcuts: ShortcutMap
+  appearance: AppearanceSettings
+  readerSettings: ReaderSettings
+  saveBackground: (kind: BackgroundKind, sourcePath: string | null) => Promise<void>
+  setPreviewBackground: (kind: BackgroundKind, value: string) => void
+  refreshBackgrounds: () => Promise<void>
+  refreshProfile: () => Promise<void>
+  saveProfile: (nickname: string, avatarSourcePath?: string, clearAvatar?: boolean) => Promise<void>
+  setReduceMotion: (value: boolean) => void
+  saveShortcuts: (value: ShortcutMap) => Promise<void>
+  saveAppearance: (value: AppearanceSettings) => Promise<void>
+  refreshAppearance: () => Promise<void>
+  saveReaderSettings: (value: ReaderSettings) => Promise<void>
+  refreshReaderSettings: () => Promise<void>
+}
+
+const PreferencesContext = createContext<Preferences | null>(null)
+const isDesktop = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+
+function urls(value: PageBackgrounds) {
+  return {
+    home: value.home ? convertFileSrc(value.home) : heroAsset,
+    checkIn: value.checkIn ? convertFileSrc(value.checkIn) : '',
+    galgame: value.galgame ? convertFileSrc(value.galgame) : '',
+    bookshelf: value.bookshelf ? convertFileSrc(value.bookshelf) : '',
+    music: value.music ? convertFileSrc(value.music) : '',
+  }
+}
+
+export function PreferencesProvider({ children }: { children: ReactNode }) {
+  const desktop = isDesktop()
+  const [background, setBackground] = useState(heroAsset)
+  const [checkInBackground, setCheckInBackground] = useState('')
+  const [galgameBackground, setGalgameBackground] = useState('')
+  const [bookshelfBackground, setBookshelfBackground] = useState('')
+  const [musicBackground, setMusicBackground] = useState('')
+  const [nickname, setNickname] = useState('Pretend')
+  const [avatar, setAvatar] = useState('')
+  const [reduceMotion, setReduceMotionState] = useState(() => localStorage.getItem('pretends-note-reduce-motion') === 'true')
+  const [shortcuts, setShortcuts] = useState<ShortcutMap>(DEFAULT_SHORTCUTS)
+  const [appearance, setAppearance] = useState<AppearanceSettings>(() => cloneAppearance(DEFAULT_APPEARANCE))
+  const [readerSettings, setReaderSettings] = useState<ReaderSettings>(DEFAULT_READER_SETTINGS)
+
+  const apply = useCallback((value: PageBackgrounds) => {
+    const next = urls(value)
+    setBackground(next.home)
+    setCheckInBackground(next.checkIn)
+    setGalgameBackground(next.galgame)
+    setBookshelfBackground(next.bookshelf)
+    setMusicBackground(next.music)
+  }, [])
+
+  const refreshBackgrounds = useCallback(async () => {
+    if (!desktop) return
+    try { apply(await invoke<PageBackgrounds>('get_page_backgrounds')) }
+    catch { /* 首次启动尚未选择资料库时保持系统默认。 */ }
+  }, [apply, desktop])
+
+  useEffect(() => { void refreshBackgrounds() }, [refreshBackgrounds])
+
+  const refreshProfile = useCallback(async () => {
+    if (!desktop) return
+    try {
+      const value = await invoke<ProfileSettings>('get_profile_settings')
+      setNickname(value.nickname)
+      setAvatar(value.avatarPath ? convertFileSrc(value.avatarPath) : '')
+    } catch { /* 首次启动尚未选择资料库时保持默认资料。 */ }
+  }, [desktop])
+
+  useEffect(() => { void refreshProfile() }, [refreshProfile])
+
+  useEffect(() => {
+    if (!desktop) return
+    void invoke<ShortcutSettings>('get_shortcut_settings')
+      .then(value => setShortcuts(mergedShortcuts(value.bindings)))
+      .catch(() => setShortcuts(DEFAULT_SHORTCUTS))
+  }, [desktop])
+
+  const refreshAppearance = useCallback(async () => {
+    if (!desktop) return
+    try { setAppearance(await invoke<AppearanceSettings>('get_appearance_settings')) }
+    catch { setAppearance(cloneAppearance(DEFAULT_APPEARANCE)) }
+  }, [desktop])
+
+  useEffect(() => { void refreshAppearance() }, [refreshAppearance])
+
+  const refreshReaderSettings = useCallback(async () => {
+    if (!desktop) return
+    try { setReaderSettings(await invoke<ReaderSettings>('get_reader_settings')) }
+    catch { setReaderSettings(DEFAULT_READER_SETTINGS) }
+  }, [desktop])
+
+  useEffect(() => { void refreshReaderSettings() }, [refreshReaderSettings])
+
+  const saveProfile = useCallback(async (nextNickname: string, avatarSourcePath?: string, clearAvatar = false) => {
+    if (!desktop) throw new Error('浏览器预览不会保存个人资料。')
+    const value = await invoke<ProfileSettings>('save_profile_settings', { nickname: nextNickname, avatarSourcePath: avatarSourcePath || null, clearAvatar })
+    setNickname(value.nickname)
+    setAvatar(value.avatarPath ? convertFileSrc(value.avatarPath) : '')
+  }, [desktop])
+
+  const saveBackground = useCallback(async (kind: BackgroundKind, sourcePath: string | null) => {
+    if (!desktop) throw new Error('浏览器预览不会保存背景图片。')
+    apply(await invoke<PageBackgrounds>('set_page_background', { kind, sourcePath }))
+  }, [apply, desktop])
+
+  const setPreviewBackground = useCallback((kind: BackgroundKind, value: string) => {
+    if (kind === 'home') setBackground(value || heroAsset)
+    if (kind === 'checkIn') setCheckInBackground(value)
+    if (kind === 'galgame') setGalgameBackground(value)
+    if (kind === 'bookshelf') setBookshelfBackground(value)
+    if (kind === 'music') setMusicBackground(value)
+  }, [])
+
+  const saveShortcuts = useCallback(async (next: ShortcutMap) => {
+    if (!desktop) { setShortcuts(next); return }
+    const saved = await invoke<ShortcutSettings>('save_shortcut_settings', { input: { bindings: next } })
+    setShortcuts(mergedShortcuts(saved.bindings))
+  }, [desktop])
+
+  const saveAppearance = useCallback(async (next: AppearanceSettings) => {
+    if (!desktop) { setAppearance(cloneAppearance(next)); return }
+    setAppearance(await invoke<AppearanceSettings>('save_appearance_settings', { input: next }))
+  }, [desktop])
+
+  const saveReaderSettings = useCallback(async (next: ReaderSettings) => {
+    if (!desktop) { setReaderSettings(next); return }
+    setReaderSettings(await invoke<ReaderSettings>('save_reader_settings', { input: next }))
+  }, [desktop])
+
+  const value = useMemo<Preferences>(() => ({
+    background,
+    checkInBackground,
+    galgameBackground,
+    bookshelfBackground,
+    musicBackground,
+    nickname,
+    avatar,
+    reduceMotion,
+    shortcuts,
+    appearance,
+    readerSettings,
+    saveBackground,
+    setPreviewBackground,
+    refreshBackgrounds,
+    refreshProfile,
+    saveProfile,
+    saveShortcuts,
+    saveAppearance,
+    refreshAppearance,
+    saveReaderSettings,
+    refreshReaderSettings,
+    setReduceMotion(value) {
+      setReduceMotionState(value)
+      localStorage.setItem('pretends-note-reduce-motion', String(value))
+    },
+  }), [appearance, avatar, background, bookshelfBackground, checkInBackground, galgameBackground, musicBackground, nickname, readerSettings, reduceMotion, refreshAppearance, refreshBackgrounds, refreshProfile, refreshReaderSettings, saveAppearance, saveBackground, saveProfile, saveReaderSettings, saveShortcuts, setPreviewBackground, shortcuts])
+
+  return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>
+}
+
+export function usePreferences() {
+  const value = useContext(PreferencesContext)
+  if (!value) throw new Error('usePreferences must be used inside PreferencesProvider')
+  return value
+}

@@ -1,0 +1,276 @@
+import {
+  AlertTriangle,
+  Archive,
+  Brush,
+  CheckCircle2,
+  ChevronRight,
+  FileInput,
+  FolderInput,
+  HardDrive,
+  ImagePlus,
+  Keyboard,
+  LayoutTemplate,
+  LoaderCircle,
+  RotateCcw,
+  UserRound,
+  X,
+} from "lucide-react";
+import { useState } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
+import { useNavigate } from "react-router-dom";
+import { usePreferences } from "../preferences";
+import { useLibrary } from "../library";
+import type {
+  BackupInspection,
+  BackupReport,
+  ImportPreview,
+  ImportReport,
+} from "../types";
+
+type DataWorking =
+  | "preview"
+  | "import"
+  | "backup"
+  | "restore-check"
+  | "restore"
+  | null;
+
+export function SettingsPage() {
+  const navigate = useNavigate();
+  const {
+    reduceMotion,
+    setReduceMotion,
+    nickname,
+    avatar,
+    saveProfile,
+  } = usePreferences();
+  const {
+    libraryPath,
+    desktop,
+    organization,
+    previewLocalImage,
+    previewMarkdownImport,
+    importMarkdown,
+    exportBackup,
+    inspectBackup,
+    restoreBackup,
+  } = useLibrary();
+  const [dataWorking, setDataWorking] = useState<DataWorking>(null);
+  const [dataError, setDataError] = useState("");
+  const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
+  const [importReport, setImportReport] = useState<ImportReport | null>(null);
+  const [backupReport, setBackupReport] = useState<BackupReport | null>(null);
+  const [restoreInspection, setRestoreInspection] =
+    useState<BackupInspection | null>(null);
+  const [restoreDestination, setRestoreDestination] = useState("");
+  const [targetNotebook, setTargetNotebook] = useState("默认笔记本");
+  const [targetCategory, setTargetCategory] = useState("未分类");
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [draftName, setDraftName] = useState(nickname);
+  const [avatarPreview, setAvatarPreview] = useState(avatar);
+  const [avatarSource, setAvatarSource] = useState("");
+  const [clearAvatar, setClearAvatar] = useState(false);
+  const [profileWorking, setProfileWorking] = useState(false);
+  const [profileError, setProfileError] = useState("");
+
+  function openProfileEditor() {
+    setDraftName(nickname);
+    setAvatarPreview(avatar);
+    setAvatarSource("");
+    setClearAvatar(false);
+    setProfileError("");
+    setProfileOpen(true);
+  }
+
+  async function chooseAvatar() {
+    const source = await open({
+      multiple: false,
+      directory: false,
+      title: "选择个人头像",
+      filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "webp", "gif", "bmp"] }],
+    });
+    if (typeof source !== "string") return;
+    try {
+      setAvatarPreview(await previewLocalImage(source));
+      setAvatarSource(source);
+      setClearAvatar(false);
+    } catch (reason) {
+      setProfileError(reason instanceof Error ? reason.message : String(reason));
+    }
+  }
+
+  async function submitProfile() {
+    setProfileWorking(true);
+    setProfileError("");
+    try {
+      await saveProfile(draftName, avatarSource || undefined, clearAvatar);
+      setProfileOpen(false);
+    } catch (reason) {
+      setProfileError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setProfileWorking(false);
+    }
+  }
+
+  async function chooseImportSource(folder: boolean) {
+    if (!desktop || dataWorking) return;
+    const source = await open({
+      multiple: false,
+      directory: folder,
+      title: folder ? "选择包含 Markdown 的文件夹" : "选择 Markdown 文件",
+      filters: folder ? undefined : [{ name: "Markdown", extensions: ["md"] }],
+    });
+    if (typeof source !== "string") return;
+    setDataWorking("preview");
+    setDataError("");
+    setImportReport(null);
+    try {
+      const preview = await previewMarkdownImport(source);
+      setImportPreview(preview);
+      setTargetNotebook(preview.defaultNotebook);
+      setTargetCategory("未分类");
+    } catch (reason) {
+      setDataError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setDataWorking(null);
+    }
+  }
+
+  async function confirmImport() {
+    if (!importPreview || dataWorking) return;
+    setDataWorking("import");
+    setDataError("");
+    try {
+      setImportReport(
+        await importMarkdown(
+          importPreview.sourcePath,
+          targetNotebook,
+          importPreview.sourceKind === "file" ? targetCategory : undefined,
+        ),
+      );
+      setImportPreview(null);
+    } catch (reason) {
+      setDataError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setDataWorking(null);
+    }
+  }
+
+  async function chooseBackupDestination() {
+    if (!desktop || dataWorking) return;
+    const destination = await open({ multiple: false, directory: true, title: "选择 ZIP 备份保存位置" });
+    if (typeof destination !== "string") return;
+    setDataWorking("backup");
+    setDataError("");
+    setBackupReport(null);
+    try {
+      setBackupReport(await exportBackup(destination));
+    } catch (reason) {
+      setDataError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setDataWorking(null);
+    }
+  }
+
+  async function chooseRestoreBackup() {
+    if (!desktop || dataWorking) return;
+    const backup = await open({
+      multiple: false,
+      directory: false,
+      title: "选择 Pretend's Note 完整备份",
+      filters: [{ name: "ZIP 备份", extensions: ["zip"] }],
+    });
+    if (typeof backup !== "string") return;
+    setDataWorking("restore-check");
+    setDataError("");
+    setRestoreDestination("");
+    try {
+      setRestoreInspection(await inspectBackup(backup));
+    } catch (reason) {
+      setDataError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setDataWorking(null);
+    }
+  }
+
+  async function chooseRestoreDestination() {
+    const destination = await open({ multiple: false, directory: true, title: "选择新资料库的父目录" });
+    if (typeof destination === "string") setRestoreDestination(destination);
+  }
+
+  async function confirmRestore() {
+    if (!restoreInspection || !restoreDestination || dataWorking) return;
+    setDataWorking("restore");
+    setDataError("");
+    try {
+      await restoreBackup(restoreInspection.path, restoreDestination);
+      window.location.reload();
+    } catch (reason) {
+      setDataError(reason instanceof Error ? reason.message : String(reason));
+      setDataWorking(null);
+    }
+  }
+
+  const notebookOptions = Array.from(
+    new Set([...organization.notebooks.map((item) => item.name), targetNotebook]),
+  ).filter(Boolean);
+  const categoryOptions = Array.from(
+    new Set([
+      "未分类",
+      ...(organization.notebooks.find((item) => item.name === targetNotebook)?.categories.map((item) => item.name) || []),
+      targetCategory,
+    ]),
+  ).filter(Boolean);
+
+  return (
+    <div className="settings-page settings-hub-page">
+      <header className="page-heading settings-hub-heading"><div><p>Preferences</p><h1>设置</h1><span>整理这间私人书房的身份、光线与数据。</span></div></header>
+
+      <section className="settings-entry-grid">
+        <article className="profile-setting-card">
+          <div className={`profile-setting-avatar ${avatar ? "has-image" : ""}`}>
+            {avatar ? <img src={avatar} alt="当前头像" /> : nickname.slice(0, 1).toLocaleUpperCase()}
+          </div>
+          <div><p>Personal profile</p><h2>{nickname}</h2><span>私人书房</span></div>
+          <button className="secondary-button" onClick={openProfileEditor}><UserRound size={15} />编辑资料</button>
+        </article>
+        <article className="diy-background-entry" onClick={() => navigate("/settings/backgrounds")}>
+          <div className="diy-swatches"><i /><i /><i /><i /></div>
+          <div><p>DIY Background</p><h2>外观与背景</h2><span>分别布置首页、打卡、Galgame 与书架。</span></div>
+          <button aria-label="进入外观与背景"><Brush size={16} /><ChevronRight size={16} /></button>
+        </article>
+        <article className="shortcut-settings-entry" onClick={() => navigate("/settings/shortcuts")}>
+          <div className="shortcut-entry-keys"><kbd>Ctrl</kbd><b>＋</b><kbd>P</kbd></div>
+          <div><p>Keyboard atlas</p><h2>快捷键</h2><span>快速打开、命令面板与编辑器操作。</span></div>
+          <button aria-label="进入快捷键设置"><Keyboard size={16} /><ChevronRight size={16} /></button>
+        </article>
+      </section>
+
+      <section className="library-location"><HardDrive size={18} /><div><strong>当前资料库</strong><span>{desktop ? libraryPath : "浏览器视觉预览（未连接本地资料库）"}</span></div></section>
+
+      <section className="data-tools-settings">
+        <header><p className="setting-label">数据与创作工具</p><h2>把旧纸页带进来，也为整间书房留一份副本</h2><span>导入先预检；恢复只创建新资料库，不覆盖当前资料。</span></header>
+        <div className="data-tool-grid">
+          <article><i><LayoutTemplate size={19} /></i><p>Templates</p><h3>笔记模板</h3><span>管理内置纸样和自定义 Markdown 模板。</span><button className="secondary-button compact" onClick={() => navigate("/templates")}><LayoutTemplate size={15} />管理模板</button></article>
+          <article><i><FileInput size={19} /></i><p>Import</p><h3>导入 Markdown</h3><span>导入单篇笔记，或保留目录结构批量迁入。</span><footer><button className="secondary-button compact" disabled={!desktop || Boolean(dataWorking)} onClick={() => void chooseImportSource(false)}><FileInput size={14} />导入文件</button><button className="secondary-button compact" disabled={!desktop || Boolean(dataWorking)} onClick={() => void chooseImportSource(true)}><FolderInput size={14} />导入文件夹</button></footer></article>
+          <article><i><Archive size={19} /></i><p>Backup & restore</p><h3>完整 ZIP 备份</h3><span>导出完整副本，或安全恢复到新的资料库。</span><footer><button className="primary-button compact" disabled={!desktop || Boolean(dataWorking)} onClick={() => void chooseBackupDestination()}>{dataWorking === "backup" ? <LoaderCircle className="spin" size={14} /> : <Archive size={14} />}导出备份</button><button className="secondary-button compact" disabled={!desktop || Boolean(dataWorking)} onClick={() => void chooseRestoreBackup()}>{dataWorking === "restore-check" ? <LoaderCircle className="spin" size={14} /> : <RotateCcw size={14} />}从备份恢复</button></footer></article>
+        </div>
+        {!desktop && <p className="data-tool-notice">浏览器视觉预览不会读取、导入、备份或恢复本地文件。</p>}
+        {dataError && !restoreInspection && <p className="data-tool-error"><AlertTriangle size={14} />{dataError}</p>}
+        {backupReport && <div className="backup-success"><CheckCircle2 size={17} /><div><strong>完整备份已生成</strong><span>{backupReport.path}</span><small>{backupReport.fileCount} 个文件 · {(backupReport.sizeBytes / 1024 / 1024).toFixed(2)} MB</small></div></div>}
+      </section>
+
+      <section className="settings-list"><label><div><strong>减少动态效果</strong><span>关闭卡片位移、逐张淡入与鼠标跟随柔光。</span></div><input type="checkbox" checked={reduceMotion} onChange={(event) => setReduceMotion(event.target.checked)} /></label><label><div><strong>舒适布局</strong><span>使用更大的卡片间距，适合日常浏览。</span></div><input type="checkbox" defaultChecked /></label></section>
+
+      {profileOpen && <div className="confirm-backdrop"><section className="profile-dialog" role="dialog" aria-modal="true" aria-label="编辑个人资料"><button className="dialog-close" onClick={() => setProfileOpen(false)}><X size={17} /></button><p>Personal profile</p><h2>编辑头像和昵称</h2><div className="profile-avatar-editor"><div className="profile-avatar-preview">{avatarPreview ? <img src={avatarPreview} alt="头像预览" /> : (draftName.trim()[0] || "P").toLocaleUpperCase()}</div><div><button className="secondary-button compact" disabled={!desktop || profileWorking} onClick={() => void chooseAvatar()}><ImagePlus size={15} />选择头像</button><button className="secondary-button compact" disabled={!avatarPreview || profileWorking} onClick={() => { setAvatarPreview(""); setAvatarSource(""); setClearAvatar(true); }}><RotateCcw size={14} />恢复默认</button><small>图片会复制到当前资料库，原图不变。</small></div></div><label>昵称<input autoFocus maxLength={32} value={draftName} onChange={(event) => setDraftName(event.target.value)} placeholder="输入昵称" /></label>{profileError && <p className="scene-error">{profileError}</p>}<footer><button className="secondary-button" onClick={() => setProfileOpen(false)} disabled={profileWorking}>取消</button><button className="primary-button" onClick={() => void submitProfile()} disabled={!desktop || profileWorking || !draftName.trim()}>{profileWorking && <LoaderCircle className="spin" size={15} />}保存资料</button></footer></section></div>}
+
+      {importPreview && <div className="data-dialog-backdrop" role="presentation"><section className="import-dialog" role="dialog" aria-modal="true" aria-labelledby="import-dialog-title"><button className="dialog-close" aria-label="关闭" disabled={Boolean(dataWorking)} onClick={() => setImportPreview(null)}><X size={18} /></button><p>Import preview</p><header><div><h2 id="import-dialog-title">导入前检查</h2><span>{importPreview.sourcePath}</span></div><div className="import-totals"><strong>{importPreview.noteCount}</strong><span>篇笔记</span><strong>{importPreview.imageCount}</strong><span>张图片</span></div></header><div className="import-targets"><label>目标笔记本<input list="import-notebooks" value={targetNotebook} maxLength={48} onChange={(event) => setTargetNotebook(event.target.value)} /><datalist id="import-notebooks">{notebookOptions.map((item) => <option value={item} key={item} />)}</datalist></label>{importPreview.sourceKind === "file" && <label>目标分类<input list="import-categories" value={targetCategory} maxLength={48} onChange={(event) => setTargetCategory(event.target.value)} /><datalist id="import-categories">{categoryOptions.map((item) => <option value={item} key={item} />)}</datalist></label>}</div><div className="import-preview-list">{importPreview.items.map((item) => <article className={item.error ? "has-error" : ""} key={item.sourcePath}><div><strong>{item.title}</strong><span>{item.relativePath}</span></div><div><i>{importPreview.sourceKind === "file" ? targetCategory : item.category}</i><small>{item.imageCount} 张图片</small></div>{(item.error || item.warnings.length > 0) && <p><AlertTriangle size={13} />{item.error || item.warnings.join("；")}</p>}</article>)}{importPreview.items.length === 0 && <div className="import-empty">所选文件夹中没有找到 Markdown 文件。</div>}</div><footer><span>{importPreview.warningCount > 0 || importPreview.skippedCount > 0 ? `有 ${importPreview.warningCount} 条警告，${importPreview.skippedCount} 篇无法读取` : "检查完成，可以安全导入"}</span><div><button className="secondary-button" disabled={Boolean(dataWorking)} onClick={() => setImportPreview(null)}>取消</button><button className="primary-button" disabled={Boolean(dataWorking) || importPreview.noteCount === 0 || !targetNotebook.trim() || (importPreview.sourceKind === "file" && !targetCategory.trim())} onClick={() => void confirmImport()}>{dataWorking === "import" && <LoaderCircle className="spin" size={15} />}确认导入 {importPreview.noteCount} 篇</button></div></footer></section></div>}
+
+      {importReport && <div className="data-dialog-backdrop" role="presentation"><section className="import-dialog report-dialog" role="dialog" aria-modal="true" aria-labelledby="report-dialog-title"><button className="dialog-close" aria-label="关闭" onClick={() => setImportReport(null)}><X size={18} /></button><p>Import report</p><header><div><h2 id="report-dialog-title">导入完成</h2><span>每一篇笔记的结果都记录在下面。</span></div></header><div className="report-summary"><span className="success">成功 <strong>{importReport.successCount}</strong></span><span>警告 <strong>{importReport.warningCount}</strong></span><span>跳过 <strong>{importReport.skippedCount}</strong></span><span className="failed">失败 <strong>{importReport.failureCount}</strong></span></div><div className="import-preview-list report-list">{importReport.entries.map((entry, index) => <article className={entry.status} key={`${entry.sourcePath}-${index}`}><div><strong>{entry.title}</strong><span>{entry.sourcePath}</span></div><p>{entry.status === "success" ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}{entry.message}</p></article>)}</div><footer><span>源 Markdown 和图片没有被移动或修改。</span><div><button className="secondary-button" onClick={() => setImportReport(null)}>关闭</button><button className="primary-button" disabled={importReport.successCount === 0} onClick={() => navigate("/notes")}>查看全部笔记</button></div></footer></section></div>}
+
+      {restoreInspection && <div className="data-dialog-backdrop" role="presentation"><section className="import-dialog restore-dialog" role="dialog" aria-modal="true" aria-labelledby="restore-dialog-title"><button className="dialog-close" aria-label="关闭" disabled={dataWorking === "restore"} onClick={() => { setRestoreInspection(null); setDataError(""); }}><X size={18} /></button><p>Restore preview</p><header><div><h2 id="restore-dialog-title">恢复完整备份</h2><span>{restoreInspection.path}</span></div><div className="restore-format"><strong>v{restoreInspection.formatVersion}</strong><span>备份格式</span></div></header><div className="restore-summary"><div><span>创建时间</span><strong>{new Date(restoreInspection.createdAt).toLocaleString()}</strong></div><div><span>应用版本</span><strong>{restoreInspection.applicationVersion}</strong></div><div><span>文件</span><strong>{restoreInspection.fileCount} 个</strong></div><div><span>解压大小</span><strong>{(restoreInspection.uncompressedBytes / 1024 / 1024).toFixed(2)} MB</strong></div></div><div className="restore-areas">{Object.entries(restoreInspection.areaCounts).map(([name, count]) => <span key={name}>{name}<strong>{count}</strong></span>)}</div><div className="restore-safety-note"><CheckCircle2 size={16} /><div><strong>恢复到新资料库</strong><span>当前资料库不会被覆盖。完成后软件将切换到新目录并重新载入。</span></div></div><label className="restore-destination">新资料库的父目录<div><input readOnly value={restoreDestination} placeholder="尚未选择恢复位置" /><button className="secondary-button compact" disabled={dataWorking === "restore"} onClick={() => void chooseRestoreDestination()}><FolderInput size={14} />选择位置</button></div></label>{dataError && <p className="data-tool-error"><AlertTriangle size={14} />{dataError}</p>}<footer><span>ZIP 与当前资料库都不会被移动或修改。</span><div><button className="secondary-button" disabled={dataWorking === "restore"} onClick={() => setRestoreInspection(null)}>取消</button><button className="primary-button" disabled={!restoreDestination || dataWorking === "restore"} onClick={() => void confirmRestore()}>{dataWorking === "restore" && <LoaderCircle className="spin" size={15} />}恢复并切换</button></div></footer></section></div>}
+
+      {(dataWorking === "backup" || dataWorking === "restore") && <div className="data-operation-backdrop"><LoaderCircle className="spin" size={26} /><strong>{dataWorking === "backup" ? "正在整理并校验完整备份…" : "正在恢复并检查新资料库…"}</strong><span>请不要关闭软件。</span></div>}
+    </div>
+  );
+}
