@@ -8,6 +8,7 @@ import {
   ListMusic,
   LoaderCircle,
   Music2,
+  PictureInPicture2,
   Pause,
   Pencil,
   Play,
@@ -30,7 +31,7 @@ import { usePreferences } from "../preferences";
 import type { MusicImportReport, MusicPlaylist, MusicTrack, MusicVisualSettings } from "../types";
 import { CroppedImage } from "../components/ImageCropDialog";
 import { useMusicPlayer } from "../musicPlayer";
-import { filterMusicTracks, sourceTracksFor } from "../musicQueue";
+import { filterMusicTracks, sourceTracksFor, trackClickAction } from "../musicQueue";
 
 type LyricLine = { time: number; text: string };
 type PendingMusicImport = { audioPaths: string[]; lyricPaths: string[] };
@@ -82,9 +83,10 @@ export function MusicPage() {
   const { desktop } = useLibrary();
   const { appearance, musicBackground, reduceMotion } = usePreferences();
   const {
-    tracks, current, currentId, playing, position, duration, volume, muted, mode, playbackError,
+    tracks, current, currentId, playing, position, duration, volume, muted, mode, playbackError, miniPlayerEnabled,
     refreshTracks, selectTrack, playQueue, adjacent, togglePlay, seek, setVolume, setMuted, setMode,
     clearPlaybackError,
+    setMiniPlayerEnabled,
   } = useMusicPlayer();
   const [playlists, setPlaylists] = useState<MusicPlaylist[]>([]);
   const [activeList, setActiveList] = useState("all");
@@ -264,7 +266,7 @@ export function MusicPage() {
     <div className="music-page tunable-scene-background" style={sceneVariables(musicBackground, appearance.scenes.music)}>
       <header className="music-heading">
         <div><p>Local record room</p><h1>私人音乐室</h1><span>把自己的歌曲、歌词与歌单留在本地。</span></div>
-        <div className="music-heading-actions"><button className="music-library-toggle" onClick={() => setLibraryOpen((value) => !value)}><ListMusic size={17} />{libraryOpen ? "收起曲库" : "打开曲库"}</button><button className="primary-button" onClick={() => void chooseMusic()} disabled={!desktop || busy}>{busy ? <LoaderCircle className="spin" size={17} /> : <Upload size={17} />}批量导入歌曲与歌词</button></div>
+        <div className="music-heading-actions"><button className={`music-mini-toggle ${miniPlayerEnabled ? "active" : ""}`} onClick={() => setMiniPlayerEnabled(!miniPlayerEnabled)} title={miniPlayerEnabled ? "进入其他页面时显示迷你播放器" : "迷你播放器已关闭"}><PictureInPicture2 size={17} />{miniPlayerEnabled ? "关闭迷你播放器" : "开启迷你播放器"}</button><button className="music-library-toggle" onClick={() => setLibraryOpen((value) => !value)}><ListMusic size={17} />{libraryOpen ? "收起曲库" : "打开曲库"}</button><button className="primary-button" onClick={() => void chooseMusic()} disabled={!desktop || busy}>{busy ? <LoaderCircle className="spin" size={17} /> : <Upload size={17} />}批量导入歌曲与歌词</button></div>
       </header>
       {error && <div className="music-message error">{error}<button onClick={() => setError("")}>关闭</button></div>}
       {playbackError && <div className="music-message playback-error" role="status"><span>{playbackError}</span><div><button onClick={() => adjacent(1)}>播放下一首</button><button onClick={clearPlaybackError}>关闭</button></div></div>}
@@ -294,7 +296,7 @@ export function MusicPage() {
             <div className="track-list">
               {visibleTracks.map((track, index) => (
                 <article className={currentId === track.id ? "music-track active" : "music-track"} key={track.id}>
-                  <button className="track-main" onClick={() => void selectTrack(track, true, sourceTracks)}><span className="track-number">{String(index + 1).padStart(2, "0")}</span><span><strong>{track.title}</strong><small>{track.artist}{track.album ? ` · ${track.album}` : ""}</small></span>{currentId === track.id && playing ? <Pause size={14} /> : <Play size={14} />}</button>
+                  <button className="track-main" onClick={() => { if (trackClickAction(track.id, currentId) === "toggle") togglePlay(); else void selectTrack(track, true, sourceTracks); }}><span className="track-number">{String(index + 1).padStart(2, "0")}</span><span><strong>{track.title}</strong><small>{track.artist}{track.album ? ` · ${track.album}` : ""}</small></span>{currentId === track.id && playing ? <Pause size={14} /> : <Play size={14} />}</button>
                   {playlists.length > 0 && <select aria-label={`将${track.title}加入歌单`} value="" onChange={(event) => { if (event.target.value) void setPlaylistTrack(event.target.value, track.id, true); }}><option value="">加入歌单…</option>{playlists.filter((playlist) => !playlist.trackIds.includes(track.id)).map((playlist) => <option key={playlist.id} value={playlist.id}>{playlist.name}</option>)}</select>}
                   {activePlaylist?.trackIds.includes(track.id) && <button className="track-remove" onClick={() => void setPlaylistTrack(activePlaylist.id, track.id, false)}>移出</button>}
                 </article>

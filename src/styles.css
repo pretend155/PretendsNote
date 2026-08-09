@@ -978,6 +978,19 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
   cursor:pointer;
 }
 .music-library-toggle:hover{background:rgba(255,255,255,.14)}
+.music-mini-toggle{
+  display:flex;
+  align-items:center;
+  gap:7px;
+  padding:10px 13px;
+  border:1px solid rgba(255,255,255,.16);
+  border-radius:999px;
+  background:rgba(18,14,22,.16);
+  color:rgba(255,255,255,.66);
+  cursor:pointer;
+  backdrop-filter:blur(10px);
+}
+.music-mini-toggle:hover,.music-mini-toggle.active{border-color:rgba(255,224,237,.32);background:rgba(255,255,255,.1);color:#fff}
 .music-room-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 72px;gap:12px}
 .music-listening-stage{
   display:grid;

@@ -20,6 +20,10 @@ export function filterMusicTracks(tracks: MusicTrack[], search: string) {
   );
 }
 
+export function trackClickAction(clickedId: string, currentId: string | null) {
+  return clickedId === currentId ? "toggle" : "select";
+}
+
 type NextQueueIndexInput = {
   length: number;
   currentIndex: number;

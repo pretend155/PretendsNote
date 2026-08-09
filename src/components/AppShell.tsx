@@ -104,7 +104,7 @@ function TitleBar() {
 
 function GlobalMiniPlayer() {
   const location = useLocation();
-  const { current, playing, adjacent, togglePlay, playbackError, clearPlaybackError } = useMusicPlayer();
+  const { current, playing, adjacent, togglePlay, playbackError, clearPlaybackError, miniPlayerEnabled } = useMusicPlayer();
   const playerRef = useRef<HTMLElement>(null);
   const dragRef = useRef<{ pointerId: number; offsetX: number; offsetY: number } | null>(null);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("pretends-note-mini-player-collapsed") === "true");
@@ -166,7 +166,7 @@ function GlobalMiniPlayer() {
     return () => window.removeEventListener("resize", keepVisible);
   });
 
-  if (!current || location.pathname === "/music") return null;
+  if (!current || !miniPlayerEnabled || location.pathname === "/music") return null;
   return (
     <section ref={playerRef} className={`global-mini-player ${collapsed ? "collapsed" : ""} ${playbackError ? "has-error" : ""}`} style={position ? { left: position.x, top: position.y, right: "auto", bottom: "auto" } : undefined} aria-label="全局音乐播放器">
       {playbackError && <div className="global-mini-error" role="status"><span>{playbackError}</span><button onClick={clearPlaybackError} aria-label="关闭播放错误"><X size={13} /></button></div>}

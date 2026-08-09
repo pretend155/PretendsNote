@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterMusicTracks, nextQueueIndex, sourceTracksFor } from "./musicQueue";
+import { filterMusicTracks, nextQueueIndex, sourceTracksFor, trackClickAction } from "./musicQueue";
 import type { MusicTrack } from "./types";
 
 function track(id: string, title: string): MusicTrack {
@@ -30,6 +30,11 @@ describe("音乐来源队列", () => {
     const source = sourceTracksFor(tracks, { trackIds: ["c", "a", "missing"] });
 
     expect(source.map((item) => item.id)).toEqual(["c", "a"]);
+  });
+
+  it("再次点击当前歌曲时切换播放状态而不是重复选歌", () => {
+    expect(trackClickAction("b", "b")).toBe("toggle");
+    expect(trackClickAction("c", "b")).toBe("select");
   });
 });
 

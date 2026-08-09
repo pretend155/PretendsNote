@@ -27,6 +27,7 @@ type MusicPlayerContextValue = {
   mode: PlayMode;
   queue: MusicTrack[];
   playbackError: string;
+  miniPlayerEnabled: boolean;
   refreshTracks: () => Promise<MusicTrack[]>;
   selectTrack: (track: MusicTrack, shouldPlay?: boolean, queue?: MusicTrack[]) => Promise<void>;
   playQueue: (queue: MusicTrack[]) => void;
@@ -36,6 +37,7 @@ type MusicPlayerContextValue = {
   setVolume: (volume: number) => void;
   setMuted: (muted: boolean | ((value: boolean) => boolean)) => void;
   setMode: (mode: PlayMode) => void;
+  setMiniPlayerEnabled: (enabled: boolean) => void;
   clearPlaybackError: () => void;
 };
 
@@ -57,6 +59,9 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
   const [muted, setMuted] = useState(false);
   const [mode, setModeState] = useState<PlayMode>(storedMode);
   const [playbackError, setPlaybackError] = useState("");
+  const [miniPlayerEnabled, setMiniPlayerEnabledState] = useState(
+    () => localStorage.getItem("pretends-note-mini-player-enabled") !== "false",
+  );
   const [queueIds, setQueueIds] = useState<string[]>(() => {
     try {
       const value = JSON.parse(localStorage.getItem("pretends-note-play-queue") || "[]");
@@ -163,6 +168,11 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     localStorage.setItem("pretends-note-play-mode", next);
   }
 
+  function setMiniPlayerEnabled(enabled: boolean) {
+    setMiniPlayerEnabledState(enabled);
+    localStorage.setItem("pretends-note-mini-player-enabled", String(enabled));
+  }
+
   function handleEnded() {
     if (mode === "sequence") {
       const index = queue.findIndex((track) => track.id === currentId);
@@ -186,6 +196,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     mode,
     queue,
     playbackError,
+    miniPlayerEnabled,
     refreshTracks,
     selectTrack,
     playQueue,
@@ -195,8 +206,9 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     setVolume,
     setMuted,
     setMode,
+    setMiniPlayerEnabled,
     clearPlaybackError: () => setPlaybackError(""),
-  }), [tracks, current, currentId, playing, position, duration, volume, muted, mode, queue, playbackError, refreshTracks]);
+  }), [tracks, current, currentId, playing, position, duration, volume, muted, mode, queue, playbackError, miniPlayerEnabled, refreshTracks]);
 
   return (
     <MusicPlayerContext.Provider value={value}>
