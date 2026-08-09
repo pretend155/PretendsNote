@@ -8,6 +8,7 @@ import {
   ListMusic,
   LoaderCircle,
   Music2,
+  MoreHorizontal,
   PictureInPicture2,
   Pause,
   Pencil,
@@ -87,6 +88,7 @@ export function MusicPage() {
     refreshTracks, selectTrack, playQueue, adjacent, togglePlay, seek, setVolume, setMuted, setMode,
     clearPlaybackError,
     setMiniPlayerEnabled,
+    forgetTrack,
   } = useMusicPlayer();
   const [playlists, setPlaylists] = useState<MusicPlaylist[]>([]);
   const [activeList, setActiveList] = useState("all");
@@ -102,6 +104,12 @@ export function MusicPage() {
   const [editingPlaylistId, setEditingPlaylistId] = useState<string | null>(null);
   const [editingPlaylistName, setEditingPlaylistName] = useState("");
   const [playlistToDelete, setPlaylistToDelete] = useState<MusicPlaylist | null>(null);
+  const [trackMenuId, setTrackMenuId] = useState<string | null>(null);
+  const [editingTrack, setEditingTrack] = useState<MusicTrack | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editArtist, setEditArtist] = useState("");
+  const [editAlbum, setEditAlbum] = useState("");
+  const [trackToDelete, setTrackToDelete] = useState<MusicTrack | null>(null);
   const [musicVisual, setMusicVisual] = useState<MusicVisualSettings>({ discPath: null, discFocusX: 50, discFocusY: 50, discZoom: 1 });
   const [followLyrics, setFollowLyrics] = useState(true);
   const lyricScrollRef = useRef<HTMLDivElement>(null);
@@ -185,14 +193,76 @@ export function MusicPage() {
     }
   }
 
-  async function chooseLyrics() {
-    if (!desktop || !current || busy) return;
-    const selection = await open({ multiple: false, directory: false, title: `为《${current.title}》选择 LRC`, filters: [{ name: "LRC 歌词", extensions: ["lrc"] }] });
+  async function chooseLyricsFor(track: MusicTrack) {
+    if (!desktop || busy) return;
+    const selection = await open({ multiple: false, directory: false, title: `为《${track.title}》选择 LRC`, filters: [{ name: "LRC 歌词", extensions: ["lrc"] }] });
     if (typeof selection !== "string") return;
     setBusy(true);
     try {
-      await invoke<MusicTrack>("replace_music_lyrics", { trackId: current.id, sourcePath: selection });
+      const updated = await invoke<MusicTrack>("replace_music_lyrics", { trackId: track.id, sourcePath: selection });
       await refreshTracks();
+      if (editingTrack?.id === track.id) setEditingTrack(updated);
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function chooseLyrics() {
+    if (current) await chooseLyricsFor(current);
+  }
+
+  function beginEditTrack(track: MusicTrack) {
+    setEditingTrack(track);
+    setEditTitle(track.title);
+    setEditArtist(track.artist);
+    setEditAlbum(track.album);
+    setTrackMenuId(null);
+  }
+
+  async function saveTrackMetadata() {
+    if (!editingTrack || !editTitle.trim() || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await invoke<MusicTrack>("update_music_metadata", {
+        input: { id: editingTrack.id, title: editTitle, artist: editArtist, album: editAlbum },
+      });
+      await refreshTracks();
+      setEditingTrack(null);
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function clearTrackLyrics() {
+    if (!editingTrack || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const updated = await invoke<MusicTrack>("clear_music_lyrics", { trackId: editingTrack.id });
+      await refreshTracks();
+      setEditingTrack(updated);
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function moveTrackToTrash() {
+    if (!trackToDelete || busy) return;
+    const trackId = trackToDelete.id;
+    setBusy(true);
+    setError("");
+    try {
+      await invoke("move_music_to_trash", { trackId });
+      forgetTrack(trackId);
+      setTrackToDelete(null);
+      await refresh();
     } catch (reason) {
       setError(String(reason));
     } finally {
@@ -273,6 +343,8 @@ export function MusicPage() {
       {pendingImport && <div className="music-import-backdrop"><section className="music-import-preview" role="dialog" aria-modal="true" aria-label="确认导入歌曲与歌词"><header><div><p>Import pairing</p><h2>确认歌曲与同名歌词</h2></div><span>{pendingImport.audioPaths.length} 首歌曲 · {pendingImport.lyricPaths.length} 个 LRC</span></header><div className="music-pair-list">{pendingImport.audioPaths.map((audioPath) => { const matches = pendingImport.lyricPaths.filter((lyricPath) => fileStem(lyricPath) === fileStem(audioPath)); return <div className={matches.length === 1 ? "paired" : "warning"} key={audioPath}><FileAudio size={16} /><span><strong>{fileName(audioPath)}</strong><small>{matches.length === 1 ? `↔ ${fileName(matches[0])}` : matches.length > 1 ? "发现多个同名 LRC，将不会自动选择" : "没有同名 LRC，将以缺少歌词状态导入"}</small></span></div>; })}{pendingImport.lyricPaths.filter((lyricPath) => !pendingImport.audioPaths.some((audioPath) => fileStem(audioPath) === fileStem(lyricPath))).map((lyricPath) => <div className="warning" key={lyricPath}><Music2 size={16} /><span><strong>{fileName(lyricPath)}</strong><small>没有匹配到同名音频</small></span></div>)}</div><footer><button className="secondary-button" onClick={() => setPendingImport(null)} disabled={busy}>取消</button><button className="primary-button" onClick={() => void confirmImport()} disabled={busy}>{busy ? <LoaderCircle className="spin" size={15} /> : <Upload size={15} />}确认导入 {pendingImport.audioPaths.length} 首</button></footer></section></div>}
       {report && <div className="music-import-report"><strong>导入完成：{report.imported.length} 首</strong><span>跳过 {report.skipped.length} · 提醒 {report.warnings.length}</span>{[...report.skipped, ...report.warnings].map((item, index) => <p key={`${index}-${item}`}>· {item}</p>)}<button onClick={() => setReport(null)}>收起报告</button></div>}
       {playlistToDelete && <div className="music-confirm-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setPlaylistToDelete(null); }}><section className="music-confirm-dialog" role="alertdialog" aria-modal="true" aria-label="确认删除歌单"><div className="music-confirm-mark"><Trash2 size={20} /></div><p>Playlist archive</p><h2>移除“{playlistToDelete.name}”？</h2><span>只删除歌单，不会删除其中的本地歌曲文件。</span><footer><button className="secondary-button" onClick={() => setPlaylistToDelete(null)}>保留歌单</button><button className="music-danger-button" onClick={() => void confirmDeletePlaylist()}><Trash2 size={15} />确认移除</button></footer></section></div>}
+      {trackToDelete && <div className="music-confirm-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setTrackToDelete(null); }}><section className="music-confirm-dialog track-trash-confirm" role="alertdialog" aria-modal="true" aria-label="确认将歌曲移入回收站"><div className="music-confirm-mark"><Trash2 size={20} /></div><p>Music recycle</p><h2>将《{trackToDelete.title}》移入回收站？</h2><span>歌曲、歌词和本地副本会保留 30 天，并从所有歌单中移除。期间可以在统一回收站恢复。</span><footer><button className="secondary-button" onClick={() => setTrackToDelete(null)} disabled={busy}>取消</button><button className="music-danger-button" onClick={() => void moveTrackToTrash()} disabled={busy}>{busy ? <LoaderCircle className="spin" size={15} /> : <Trash2 size={15} />}移入回收站</button></footer></section></div>}
+      {editingTrack && <div className="music-confirm-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setEditingTrack(null); }}><section className="music-track-edit-dialog" role="dialog" aria-modal="true" aria-label="编辑歌曲信息"><header><div><p>Track details</p><h2>编辑歌曲信息</h2></div><button onClick={() => setEditingTrack(null)} aria-label="关闭编辑歌曲信息"><X size={18} /></button></header><div className="music-track-fields"><label><span>歌曲名称</span><input value={editTitle} onChange={(event) => setEditTitle(event.target.value)} maxLength={160} autoFocus /></label><label><span>歌手</span><input value={editArtist} onChange={(event) => setEditArtist(event.target.value)} maxLength={160} placeholder="未知歌手" /></label><label><span>专辑</span><input value={editAlbum} onChange={(event) => setEditAlbum(event.target.value)} maxLength={160} placeholder="未填写专辑" /></label></div><div className="music-lyrics-actions"><div><strong>LRC 歌词</strong><span>{editingTrack.lyrics ? "已关联本地歌词" : "当前没有歌词"}</span></div><button className="secondary-button compact" onClick={() => void chooseLyricsFor(editingTrack)} disabled={busy}>{editingTrack.lyrics ? "更换 LRC" : "导入 LRC"}</button>{editingTrack.lyrics && <button className="track-lyrics-remove" onClick={() => void clearTrackLyrics()} disabled={busy}>移除歌词</button>}</div><footer><button className="secondary-button" onClick={() => setEditingTrack(null)} disabled={busy}>取消</button><button className="primary-button" onClick={() => void saveTrackMetadata()} disabled={busy || !editTitle.trim()}>{busy ? <LoaderCircle className="spin" size={15} /> : <Check size={15} />}保存信息</button></footer></section></div>}
 
       <div className="music-room-grid">
         {libraryOpen && <button className="music-library-scrim" aria-label="关闭曲库" onClick={() => setLibraryOpen(false)} />}
@@ -299,6 +371,7 @@ export function MusicPage() {
                   <button className="track-main" onClick={() => { if (trackClickAction(track.id, currentId) === "toggle") togglePlay(); else void selectTrack(track, true, sourceTracks); }}><span className="track-number">{String(index + 1).padStart(2, "0")}</span><span><strong>{track.title}</strong><small>{track.artist}{track.album ? ` · ${track.album}` : ""}</small></span>{currentId === track.id && playing ? <Pause size={14} /> : <Play size={14} />}</button>
                   {playlists.length > 0 && <select aria-label={`将${track.title}加入歌单`} value="" onChange={(event) => { if (event.target.value) void setPlaylistTrack(event.target.value, track.id, true); }}><option value="">加入歌单…</option>{playlists.filter((playlist) => !playlist.trackIds.includes(track.id)).map((playlist) => <option key={playlist.id} value={playlist.id}>{playlist.name}</option>)}</select>}
                   {activePlaylist?.trackIds.includes(track.id) && <button className="track-remove" onClick={() => void setPlaylistTrack(activePlaylist.id, track.id, false)}>移出</button>}
+                  <div className="track-more-wrap"><button className="track-more" onClick={() => setTrackMenuId((value) => value === track.id ? null : track.id)} aria-label={`${track.title}更多操作`} aria-expanded={trackMenuId === track.id}><MoreHorizontal size={16} /></button>{trackMenuId === track.id && <div className="track-action-menu"><button onClick={() => beginEditTrack(track)}><Pencil size={14} />编辑信息与歌词</button><button className="danger" onClick={() => { setTrackToDelete(track); setTrackMenuId(null); }}><Trash2 size={14} />移入回收站</button></div>}</div>
                 </article>
               ))}
               {!visibleTracks.length && <div className="music-empty"><FileAudio size={28} /><p>{tracks.length ? "当前歌单还没有歌曲" : "还没有导入本地歌曲"}</p><span>批量选择 MP3 与同名 LRC，软件会逐一配对。</span></div>}

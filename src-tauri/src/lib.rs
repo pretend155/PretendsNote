@@ -84,6 +84,26 @@ struct MusicImportReport {
     warnings: Vec<String>,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateMusicMetadataInput {
+    id: String,
+    title: String,
+    artist: String,
+    album: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TrashedMusicTrack {
+    id: String,
+    title: String,
+    artist: String,
+    album: String,
+    deleted_at: i64,
+    days_remaining: i64,
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct CategoryIndex {
@@ -1039,7 +1059,8 @@ fn migrate(connection: &Connection) -> Result<(), String> {
                 source_hash TEXT NOT NULL UNIQUE,
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL,
-                last_played_at INTEGER
+                last_played_at INTEGER,
+                deleted_at INTEGER
             );
             CREATE TABLE IF NOT EXISTS music_playlists (
                 id TEXT PRIMARY KEY,
@@ -1062,6 +1083,42 @@ fn migrate(connection: &Connection) -> Result<(), String> {
     connection
         .execute(
             "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (7, ?1)",
+            [now_millis()?],
+        )
+        .map_err(message)?;
+    let music_columns = {
+        let mut statement = connection
+            .prepare("PRAGMA table_info(music_tracks)")
+            .map_err(message)?;
+        let rows = statement
+            .query_map([], |row| row.get::<_, String>(1))
+            .map_err(message)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(message)?
+    };
+    if !music_columns.iter().any(|column| column == "deleted_at") {
+        if had_music {
+            let database = connection
+                .path()
+                .map(PathBuf::from)
+                .ok_or_else(|| "无法确定数据库路径，不能创建迁移备份".to_string())?;
+            let library = database
+                .parent()
+                .and_then(Path::parent)
+                .ok_or_else(|| "无法确定资料库路径".to_string())?;
+            let backup_directory = library.join("backups");
+            fs::create_dir_all(&backup_directory).map_err(message)?;
+            let backup = backup_directory.join(format!("database-before-v8-{}.db", now_millis()?));
+            connection
+                .execute("VACUUM INTO ?1", [backup.to_string_lossy().as_ref()])
+                .map_err(message)?;
+        }
+        connection
+            .execute("ALTER TABLE music_tracks ADD COLUMN deleted_at INTEGER", [])
+            .map_err(message)?;
+    }
+    connection
+        .execute(
+            "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (8, ?1)",
             [now_millis()?],
         )
         .map_err(message)?;
@@ -2547,6 +2604,20 @@ fn cleanup_expired_trash_at(library: &Path) -> Result<(), String> {
     drop(connection);
     for id in ids {
         let _ = permanently_delete_note_at(library, &id);
+    }
+    let connection = open_database(library)?;
+    let mut statement = connection
+        .prepare("SELECT id FROM music_tracks WHERE deleted_at IS NOT NULL AND deleted_at <= ?1")
+        .map_err(message)?;
+    let music_ids = statement
+        .query_map([cutoff], |row| row.get::<_, String>(0))
+        .map_err(message)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(message)?;
+    drop(statement);
+    drop(connection);
+    for id in music_ids {
+        let _ = permanently_delete_music_at(library, &id);
     }
     Ok(())
 }
@@ -4182,14 +4253,7 @@ fn export_backup_at(library: &Path, destination: &Path) -> Result<BackupReport, 
     let result = (|| -> Result<BackupReport, String> {
         let mut files = Vec::<(PathBuf, String)>::new();
         let mut area_counts = BTreeMap::<String, usize>::new();
-        for area in [
-            "notes",
-            "galgames",
-            "templates",
-            "themes",
-            "config",
-            "trash",
-        ] {
+        for area in ["notes", "galgames", "templates", "themes", "config"] {
             let directory = library.join(area);
             if directory.is_dir() {
                 let before = files.len();
@@ -4199,6 +4263,12 @@ fn export_backup_at(library: &Path, destination: &Path) -> Result<BackupReport, 
                 area_counts.insert(area.to_string(), 0);
             }
         }
+        let trash_notes = library.join("trash").join("notes");
+        let before_trash = files.len();
+        if trash_notes.is_dir() {
+            collect_backup_files(library, &trash_notes, &mut files)?;
+        }
+        area_counts.insert("trash".to_string(), files.len() - before_trash);
         files.push((snapshot.clone(), "database/pretend-note.db".to_string()));
         area_counts.insert("database".to_string(), 1);
         let manifest = serde_json::to_vec_pretty(&serde_json::json!({
@@ -4777,7 +4847,7 @@ fn list_music_tracks_at(library: &Path) -> Result<Vec<MusicTrack>, String> {
     let connection = open_database(library)?;
     let mut statement = connection.prepare(
         "SELECT id, title, artist, album, audio_relative_path, lyrics_relative_path, created_at, last_played_at
-         FROM music_tracks ORDER BY created_at DESC, id",
+         FROM music_tracks WHERE deleted_at IS NULL ORDER BY created_at DESC, id",
     ).map_err(message)?;
     let rows = statement
         .query_map([], |row| {
@@ -4798,6 +4868,320 @@ fn list_music_tracks_at(library: &Path) -> Result<Vec<MusicTrack>, String> {
         .into_iter()
         .map(|row| music_track_from_row(library, row))
         .collect())
+}
+
+fn get_active_music_track_at(library: &Path, id: &str) -> Result<MusicTrack, String> {
+    list_music_tracks_at(library)?
+        .into_iter()
+        .find(|track| track.id == id)
+        .ok_or_else(|| "歌曲不存在或已经进入回收站".to_string())
+}
+
+fn music_track_directory(library: &Path, id: &str) -> Result<PathBuf, String> {
+    Uuid::parse_str(id).map_err(|_| "歌曲标识无效".to_string())?;
+    Ok(library.join("music").join("tracks").join(id))
+}
+
+fn trash_music_directory(library: &Path, id: &str) -> Result<PathBuf, String> {
+    Uuid::parse_str(id).map_err(|_| "歌曲标识无效".to_string())?;
+    Ok(library.join("trash").join("music").join(id))
+}
+
+fn write_music_manifest(
+    directory: &Path,
+    id: &str,
+    title: &str,
+    artist: &str,
+    album: &str,
+    audio_relative_path: &str,
+    lyrics_relative_path: Option<&str>,
+) -> Result<(), String> {
+    let value = serde_json::json!({
+        "version": 1,
+        "id": id,
+        "title": title,
+        "artist": artist,
+        "album": album,
+        "audio": audio_relative_path,
+        "lyrics": lyrics_relative_path,
+    });
+    atomic_write(
+        &directory.join("track.json"),
+        serde_json::to_string_pretty(&value)
+            .map_err(message)?
+            .as_bytes(),
+    )
+}
+
+fn update_music_metadata_at(
+    library: &Path,
+    input: UpdateMusicMetadataInput,
+) -> Result<MusicTrack, String> {
+    let title: String = input.title.trim().chars().take(160).collect();
+    let artist: String = input.artist.trim().chars().take(160).collect();
+    let album: String = input.album.trim().chars().take(160).collect();
+    if title.is_empty() {
+        return Err("歌曲名称不能为空".to_string());
+    }
+    let connection = open_database(library)?;
+    let (audio, lyrics, old_title, old_artist, old_album): (
+        String,
+        Option<String>,
+        String,
+        String,
+        String,
+    ) = connection
+        .query_row(
+            "SELECT audio_relative_path,lyrics_relative_path,title,artist,album
+             FROM music_tracks WHERE id=?1 AND deleted_at IS NULL",
+            [&input.id],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
+        )
+        .map_err(|_| "歌曲不存在或已经进入回收站".to_string())?;
+    let directory = music_track_directory(library, &input.id)?;
+    write_music_manifest(
+        &directory,
+        &input.id,
+        &title,
+        &artist,
+        &album,
+        &audio,
+        lyrics.as_deref(),
+    )?;
+    if let Err(error) = connection.execute(
+        "UPDATE music_tracks SET title=?2,artist=?3,album=?4,updated_at=?5
+         WHERE id=?1 AND deleted_at IS NULL",
+        params![input.id, title, artist, album, now_millis()?],
+    ) {
+        let _ = write_music_manifest(
+            &directory,
+            &input.id,
+            &old_title,
+            &old_artist,
+            &old_album,
+            &audio,
+            lyrics.as_deref(),
+        );
+        return Err(message(error));
+    }
+    get_active_music_track_at(library, &input.id)
+}
+
+fn clear_music_lyrics_at(library: &Path, track_id: &str) -> Result<MusicTrack, String> {
+    let connection = open_database(library)?;
+    let (title, artist, album, audio, lyrics): (String, String, String, String, Option<String>) =
+        connection
+            .query_row(
+                "SELECT title,artist,album,audio_relative_path,lyrics_relative_path
+             FROM music_tracks WHERE id=?1 AND deleted_at IS NULL",
+                [track_id],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
+            )
+            .map_err(|_| "歌曲不存在或已经进入回收站".to_string())?;
+    let Some(relative_lyrics) = lyrics else {
+        return get_active_music_track_at(library, track_id);
+    };
+    let directory = music_track_directory(library, track_id)?;
+    let source = library.join(&relative_lyrics);
+    let staging = directory.join(format!(".lyrics-removing-{}", Uuid::new_v4()));
+    if source.exists() {
+        fs::rename(&source, &staging).map_err(message)?;
+    }
+    if let Err(error) =
+        write_music_manifest(&directory, track_id, &title, &artist, &album, &audio, None)
+    {
+        if staging.exists() {
+            let _ = fs::rename(&staging, &source);
+        }
+        return Err(error);
+    }
+    if let Err(error) = connection.execute(
+        "UPDATE music_tracks SET lyrics_relative_path=NULL,updated_at=?2
+         WHERE id=?1 AND deleted_at IS NULL",
+        params![track_id, now_millis()?],
+    ) {
+        let _ = write_music_manifest(
+            &directory,
+            track_id,
+            &title,
+            &artist,
+            &album,
+            &audio,
+            Some(&relative_lyrics),
+        );
+        if staging.exists() {
+            let _ = fs::rename(&staging, &source);
+        }
+        return Err(message(error));
+    }
+    if staging.exists() {
+        fs::remove_file(staging).map_err(message)?;
+    }
+    get_active_music_track_at(library, track_id)
+}
+
+fn move_music_to_trash_at(library: &Path, track_id: &str) -> Result<(), String> {
+    let source = music_track_directory(library, track_id)?;
+    let destination = trash_music_directory(library, track_id)?;
+    if !source.is_dir() {
+        return Err("歌曲文件目录不存在，未执行删除".to_string());
+    }
+    if destination.exists() {
+        return Err("回收站中已经存在同一歌曲目录".to_string());
+    }
+    fs::create_dir_all(
+        destination
+            .parent()
+            .ok_or_else(|| "音乐回收站目录无效".to_string())?,
+    )
+    .map_err(message)?;
+    fs::rename(&source, &destination).map_err(message)?;
+    let mut connection = open_database(library)?;
+    let result = (|| -> Result<(), String> {
+        let transaction = connection.transaction().map_err(message)?;
+        let changed = transaction
+            .execute(
+                "UPDATE music_tracks SET deleted_at=?2,updated_at=?2
+                 WHERE id=?1 AND deleted_at IS NULL",
+                params![track_id, now_millis()?],
+            )
+            .map_err(message)?;
+        if changed != 1 {
+            return Err("歌曲不存在或已经进入回收站".to_string());
+        }
+        transaction
+            .execute(
+                "DELETE FROM music_playlist_tracks WHERE track_id=?1",
+                [track_id],
+            )
+            .map_err(message)?;
+        transaction.commit().map_err(message)
+    })();
+    if let Err(error) = result {
+        if let Err(rollback) = fs::rename(&destination, &source) {
+            return Err(format!(
+                "歌曲索引更新失败，且目录回滚失败：{error}；{rollback}"
+            ));
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn list_trashed_music_at(library: &Path) -> Result<Vec<TrashedMusicTrack>, String> {
+    cleanup_expired_trash_at(library)?;
+    let now = now_millis()?;
+    let connection = open_database(library)?;
+    let mut statement = connection
+        .prepare(
+            "SELECT id,title,artist,album,deleted_at FROM music_tracks
+             WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC",
+        )
+        .map_err(message)?;
+    let rows = statement
+        .query_map([], |row| {
+            let deleted_at: i64 = row.get(4)?;
+            let elapsed = now.saturating_sub(deleted_at);
+            let remaining = TRASH_RETENTION_MILLIS.saturating_sub(elapsed);
+            Ok(TrashedMusicTrack {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                artist: row.get(2)?,
+                album: row.get(3)?,
+                deleted_at,
+                days_remaining: ((remaining + 86_400_000 - 1) / 86_400_000).max(0),
+            })
+        })
+        .map_err(message)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(message)
+}
+
+fn restore_music_at(library: &Path, track_id: &str) -> Result<MusicTrack, String> {
+    let source = trash_music_directory(library, track_id)?;
+    let destination = music_track_directory(library, track_id)?;
+    if !source.is_dir() {
+        return Err("回收站中的歌曲目录不存在，无法恢复".to_string());
+    }
+    if destination.exists() {
+        return Err("原位置已经存在同一歌曲目录，未执行覆盖".to_string());
+    }
+    fs::create_dir_all(
+        destination
+            .parent()
+            .ok_or_else(|| "歌曲目录无效".to_string())?,
+    )
+    .map_err(message)?;
+    fs::rename(&source, &destination).map_err(message)?;
+    let connection = open_database(library)?;
+    let changed = connection.execute(
+        "UPDATE music_tracks SET deleted_at=NULL,updated_at=?2
+         WHERE id=?1 AND deleted_at IS NOT NULL",
+        params![track_id, now_millis()?],
+    );
+    match changed {
+        Ok(1) => get_active_music_track_at(library, track_id),
+        Ok(_) => {
+            let _ = fs::rename(&destination, &source);
+            Err("歌曲不在回收站中".to_string())
+        }
+        Err(error) => {
+            if let Err(rollback) = fs::rename(&destination, &source) {
+                return Err(format!(
+                    "歌曲索引恢复失败，且目录回滚失败：{error}；{rollback}"
+                ));
+            }
+            Err(message(error))
+        }
+    }
+}
+
+fn permanently_delete_music_at(library: &Path, track_id: &str) -> Result<(), String> {
+    let source = trash_music_directory(library, track_id)?;
+    let connection = open_database(library)?;
+    let exists: bool = connection
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM music_tracks WHERE id=?1 AND deleted_at IS NOT NULL)",
+            [track_id],
+            |row| row.get(0),
+        )
+        .map_err(message)?;
+    if !exists {
+        return Err("歌曲不在回收站中".to_string());
+    }
+    if source.exists() {
+        let staging = source
+            .parent()
+            .ok_or_else(|| "音乐回收站目录无效".to_string())?
+            .join(format!(".purging-{}", Uuid::new_v4()));
+        fs::rename(&source, &staging).map_err(message)?;
+        if let Err(error) = connection.execute("DELETE FROM music_tracks WHERE id=?1", [track_id]) {
+            let _ = fs::rename(&staging, &source);
+            return Err(message(error));
+        }
+        fs::remove_dir_all(&staging)
+            .map_err(|error| format!("歌曲索引已删除，但临时清理目录失败：{error}"))?;
+    } else {
+        connection
+            .execute("DELETE FROM music_tracks WHERE id=?1", [track_id])
+            .map_err(message)?;
+    }
+    Ok(())
 }
 
 fn import_music_at(library: &Path, input: ImportMusicInput) -> Result<MusicImportReport, String> {
@@ -4967,11 +5351,12 @@ fn replace_music_lyrics_at(
     }
     let text = read_lyrics_file(source)?;
     let connection = open_database(library)?;
-    let relative_audio: String = connection
+    let (relative_audio, title, artist, album): (String, String, String, String) = connection
         .query_row(
-            "SELECT audio_relative_path FROM music_tracks WHERE id=?1",
+            "SELECT audio_relative_path,title,artist,album FROM music_tracks
+             WHERE id=?1 AND deleted_at IS NULL",
             [track_id],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .map_err(|_| "歌曲不存在".to_string())?;
     let directory = library
@@ -4987,6 +5372,15 @@ fn replace_music_lyrics_at(
             params![track_id, relative, now_millis()?],
         )
         .map_err(message)?;
+    write_music_manifest(
+        &directory,
+        track_id,
+        &title,
+        &artist,
+        &album,
+        &relative_audio,
+        Some(&relative),
+    )?;
     list_music_tracks_at(library)?
         .into_iter()
         .find(|track| track.id == track_id)
@@ -5103,7 +5497,7 @@ fn set_music_playlist_track_at(
 fn mark_music_played_at(library: &Path, id: &str) -> Result<(), String> {
     open_database(library)?
         .execute(
-            "UPDATE music_tracks SET last_played_at=?2 WHERE id=?1",
+            "UPDATE music_tracks SET last_played_at=?2 WHERE id=?1 AND deleted_at IS NULL",
             params![id, now_millis()?],
         )
         .map_err(message)?;
@@ -5433,6 +5827,39 @@ fn replace_music_lyrics(
     source_path: String,
 ) -> Result<MusicTrack, String> {
     replace_music_lyrics_at(&library_path(&app)?, &track_id, Path::new(&source_path))
+}
+
+#[tauri::command]
+fn update_music_metadata(
+    app: tauri::AppHandle,
+    input: UpdateMusicMetadataInput,
+) -> Result<MusicTrack, String> {
+    update_music_metadata_at(&library_path(&app)?, input)
+}
+
+#[tauri::command]
+fn clear_music_lyrics(app: tauri::AppHandle, track_id: String) -> Result<MusicTrack, String> {
+    clear_music_lyrics_at(&library_path(&app)?, &track_id)
+}
+
+#[tauri::command]
+fn move_music_to_trash(app: tauri::AppHandle, track_id: String) -> Result<(), String> {
+    move_music_to_trash_at(&library_path(&app)?, &track_id)
+}
+
+#[tauri::command]
+fn list_trashed_music(app: tauri::AppHandle) -> Result<Vec<TrashedMusicTrack>, String> {
+    list_trashed_music_at(&library_path(&app)?)
+}
+
+#[tauri::command]
+fn restore_music(app: tauri::AppHandle, track_id: String) -> Result<MusicTrack, String> {
+    restore_music_at(&library_path(&app)?, &track_id)
+}
+
+#[tauri::command]
+fn permanently_delete_music(app: tauri::AppHandle, track_id: String) -> Result<(), String> {
+    permanently_delete_music_at(&library_path(&app)?, &track_id)
 }
 
 #[tauri::command]
@@ -6038,6 +6465,43 @@ mod tests {
             )
             .unwrap();
         assert!(has_daily_tasks);
+    }
+
+    #[test]
+    fn backs_up_and_migrates_v7_music_trash_column() {
+        let root = tempfile::tempdir().unwrap();
+        let library = root.path().join(LIBRARY_NAME);
+        fs::create_dir_all(library.join("database")).unwrap();
+        fs::create_dir_all(library.join("backups")).unwrap();
+        let connection = Connection::open(database_path(&library)).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE music_tracks (
+                    id TEXT PRIMARY KEY,title TEXT NOT NULL,artist TEXT NOT NULL DEFAULT '',
+                    album TEXT NOT NULL DEFAULT '',audio_relative_path TEXT NOT NULL UNIQUE,
+                    lyrics_relative_path TEXT,source_hash TEXT NOT NULL UNIQUE,
+                    created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,last_played_at INTEGER
+                );",
+            )
+            .unwrap();
+        drop(connection);
+
+        let migrated = open_database(&library).unwrap();
+        let columns = migrated
+            .prepare("PRAGMA table_info(music_tracks)")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(1))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert!(columns.contains(&"deleted_at".to_string()));
+        assert!(fs::read_dir(library.join("backups"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .any(|entry| entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("database-before-v8-")));
     }
 
     #[test]
@@ -6699,6 +7163,112 @@ mod tests {
     }
 
     #[test]
+    fn edits_trashes_restores_and_permanently_deletes_music() {
+        let root = tempfile::tempdir().unwrap();
+        let library = initialize_library_at(root.path()).unwrap();
+        let source = root.path().join("测试歌曲 - 测试歌手.mp3");
+        let lyrics = root.path().join("测试歌曲 - 测试歌手.lrc");
+        fs::write(&source, b"ID3\x04\x00\x00\x00\x00\x00\x00audio-data").unwrap();
+        fs::write(&lyrics, "[00:01.00]测试歌词").unwrap();
+        let report = import_music_at(
+            &library,
+            ImportMusicInput {
+                audio_paths: vec![source.to_string_lossy().to_string()],
+                lyric_paths: vec![lyrics.to_string_lossy().to_string()],
+            },
+        )
+        .unwrap();
+        let id = report.imported[0].id.clone();
+        let edited = update_music_metadata_at(
+            &library,
+            UpdateMusicMetadataInput {
+                id: id.clone(),
+                title: "新歌名".into(),
+                artist: "新歌手".into(),
+                album: "新专辑".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(edited.title, "新歌名");
+        let manifest = fs::read_to_string(
+            music_track_directory(&library, &id)
+                .unwrap()
+                .join("track.json"),
+        )
+        .unwrap();
+        assert!(manifest.contains("新专辑"));
+        assert!(clear_music_lyrics_at(&library, &id)
+            .unwrap()
+            .lyrics
+            .is_none());
+
+        let playlists = create_music_playlist_at(&library, "待清理").unwrap();
+        set_music_playlist_track_at(&library, &playlists[0].id, &id, true).unwrap();
+        move_music_to_trash_at(&library, &id).unwrap();
+        assert!(list_music_tracks_at(&library).unwrap().is_empty());
+        assert!(list_music_playlists_at(&library).unwrap()[0]
+            .track_ids
+            .is_empty());
+        assert!(trash_music_directory(&library, &id).unwrap().is_dir());
+        let trash = list_trashed_music_at(&library).unwrap();
+        assert_eq!(trash.len(), 1);
+        assert_eq!(trash[0].title, "新歌名");
+        assert_eq!(trash[0].days_remaining, 30);
+
+        let restored = restore_music_at(&library, &id).unwrap();
+        assert_eq!(restored.artist, "新歌手");
+        assert!(music_track_directory(&library, &id).unwrap().is_dir());
+        move_music_to_trash_at(&library, &id).unwrap();
+        let report = export_backup_at(&library, root.path()).unwrap();
+        let mut archive =
+            ZipArchive::new(fs::File::open(Path::new(&report.path)).unwrap()).unwrap();
+        assert!((0..archive.len()).all(|index| {
+            !archive
+                .by_index(index)
+                .unwrap()
+                .name()
+                .starts_with("trash/music/")
+        }));
+        permanently_delete_music_at(&library, &id).unwrap();
+        assert!(!trash_music_directory(&library, &id).unwrap().exists());
+        let connection = open_database(&library).unwrap();
+        let exists: bool = connection
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM music_tracks WHERE id=?1)",
+                [&id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(!exists);
+        drop(connection);
+        let expired = import_music_at(
+            &library,
+            ImportMusicInput {
+                audio_paths: vec![source.to_string_lossy().to_string()],
+                lyric_paths: vec![lyrics.to_string_lossy().to_string()],
+            },
+        )
+        .unwrap()
+        .imported
+        .remove(0);
+        move_music_to_trash_at(&library, &expired.id).unwrap();
+        open_database(&library)
+            .unwrap()
+            .execute(
+                "UPDATE music_tracks SET deleted_at=?1 WHERE id=?2",
+                params![
+                    now_millis().unwrap() - TRASH_RETENTION_MILLIS - 1,
+                    expired.id
+                ],
+            )
+            .unwrap();
+        cleanup_expired_trash_at(&library).unwrap();
+        assert!(list_trashed_music_at(&library).unwrap().is_empty());
+        assert!(source.is_file());
+        assert!(lyrics.is_file());
+    }
+
+    #[test]
     fn stores_global_music_disc_without_touching_source() {
         let root = tempfile::tempdir().unwrap();
         let library = initialize_library_at(root.path()).unwrap();
@@ -6775,6 +7345,12 @@ pub fn run() {
             list_music_tracks,
             import_music,
             replace_music_lyrics,
+            update_music_metadata,
+            clear_music_lyrics,
+            move_music_to_trash,
+            list_trashed_music,
+            restore_music,
+            permanently_delete_music,
             list_music_playlists,
             create_music_playlist,
             rename_music_playlist,

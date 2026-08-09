@@ -132,6 +132,15 @@ export type MusicImportReport = {
   warnings: string[];
 };
 
+export type TrashedMusicTrack = {
+  id: string;
+  title: string;
+  artist: string;
+  album: string;
+  deletedAt: number;
+  daysRemaining: number;
+};
+
 export type MusicVisualSettings = {
   discPath: string | null;
   discFocusX: number;

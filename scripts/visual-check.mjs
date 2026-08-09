@@ -20,6 +20,8 @@ const checks = [
   { name: 'galgame-character-editor', hash: '#/galgame/new', selector: '.detail-tabs', action: async () => { await page.getByRole('button', { name: '喜爱角色' }).click(); await page.getByRole('button', { name: '添加角色' }).click() }, inspect: () => page.locator('.character-edit-card').count() },
   { name: 'music-room', hash: '#/music', selector: '.music-room-grid', inspect: () => page.locator('.music-library-panel, .record-player-panel, .lyrics-panel').count() },
   { name: 'music-settings', hash: '#/settings/backgrounds', selector: '.music-disc-settings', inspect: () => page.locator('.scene-setting-card').count() },
+  { name: 'trash-notes', hash: '#/trash', selector: '.trash-kind-tabs', inspect: () => page.locator('.trash-kind-tabs button').count() },
+  { name: 'trash-music', hash: '#/trash', selector: '.trash-kind-tabs', action: async () => { await page.getByRole('button', { name: /音乐/ }).click() }, inspect: () => page.locator('.trash-empty').count() },
 ]
 
 for (const check of checks) {

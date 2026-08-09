@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { useLibrary } from "./library";
-import { nextQueueIndex, type PlayMode } from "./musicQueue";
+import { nextQueueIndex, queueAfterTrackRemoval, type PlayMode } from "./musicQueue";
 import type { MusicTrack } from "./types";
 
 export type { PlayMode } from "./musicQueue";
@@ -39,6 +39,7 @@ type MusicPlayerContextValue = {
   setMode: (mode: PlayMode) => void;
   setMiniPlayerEnabled: (enabled: boolean) => void;
   clearPlaybackError: () => void;
+  forgetTrack: (trackId: string) => void;
 };
 
 const MusicPlayerContext = createContext<MusicPlayerContextValue | null>(null);
@@ -184,6 +185,23 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     adjacent(1);
   }
 
+  function forgetTrack(trackId: string) {
+    const { remaining: remainingQueue, next } = queueAfterTrackRemoval(queue, trackId);
+    const remainingIds = queueIds.filter((id) => id !== trackId);
+    setTracks((currentTracks) => currentTracks.filter((track) => track.id !== trackId));
+    setQueueIds(remainingIds);
+    localStorage.setItem("pretends-note-play-queue", JSON.stringify(remainingIds));
+    if (currentId !== trackId) return;
+    audioRef.current?.pause();
+    setPlaying(false);
+    setPosition(0);
+    setDuration(0);
+    setPlaybackError("");
+    setCurrentId(next?.id || null);
+    if (next) localStorage.setItem("pretends-note-last-track", next.id);
+    else localStorage.removeItem("pretends-note-last-track");
+  }
+
   const value = useMemo<MusicPlayerContextValue>(() => ({
     tracks,
     current,
@@ -208,6 +226,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     setMode,
     setMiniPlayerEnabled,
     clearPlaybackError: () => setPlaybackError(""),
+    forgetTrack,
   }), [tracks, current, currentId, playing, position, duration, volume, muted, mode, queue, playbackError, miniPlayerEnabled, refreshTracks]);
 
   return (

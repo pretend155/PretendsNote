@@ -24,6 +24,13 @@ export function trackClickAction(clickedId: string, currentId: string | null) {
   return clickedId === currentId ? "toggle" : "select";
 }
 
+export function queueAfterTrackRemoval(tracks: MusicTrack[], removedId: string) {
+  const removedIndex = tracks.findIndex((track) => track.id === removedId);
+  const remaining = tracks.filter((track) => track.id !== removedId);
+  const next = remaining[Math.min(Math.max(removedIndex, 0), remaining.length - 1)] || null;
+  return { remaining, next };
+}
+
 type NextQueueIndexInput = {
   length: number;
   currentIndex: number;
