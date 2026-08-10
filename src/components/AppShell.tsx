@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Suspense, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import {
   BookHeart,
@@ -266,7 +266,20 @@ export function AppShell() {
         </div>
       </aside>
       <main className="page">
-        <Outlet />
+        <Suspense
+          fallback={
+            <div className="route-loading" role="status" aria-live="polite">
+              <span className="route-loading-mark" aria-hidden="true">
+                <BookHeart size={22} />
+                <Sparkles size={12} />
+              </span>
+              <strong>正在翻开这一页…</strong>
+              <small>内容马上就好</small>
+            </div>
+          }
+        >
+          <Outlet />
+        </Suspense>
       </main>
       <GlobalMiniPlayer />
       <CommandCenter />

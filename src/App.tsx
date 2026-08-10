@@ -1,25 +1,27 @@
+import { lazy } from "react";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
 import { PreferencesProvider } from "./preferences";
-import { HomePage } from "./pages/HomePage";
-import { NotesPage } from "./pages/NotesPage";
-import { EditorPage } from "./pages/EditorPage";
-import { GalgamePage } from "./pages/GalgamePage";
-import { GalgameListPage } from "./pages/GalgameListPage";
-import { SettingsPage } from "./pages/SettingsPage";
-import { PlaceholderPage } from "./pages/PlaceholderPage";
 import { LibraryProvider, useLibrary } from "./library";
 import { OnboardingPage } from "./pages/OnboardingPage";
-import { CheckInPage } from "./pages/CheckInPage";
-import { TrashPage } from "./pages/TrashPage";
-import { NotebooksPage } from "./pages/NotebooksPage";
-import { NotebookDirectoryPage } from "./pages/NotebookDirectoryPage";
-import { NoteReaderPage } from "./pages/NoteReaderPage";
-import { TemplatesPage } from "./pages/TemplatesPage";
-import { BackgroundSettingsPage } from "./pages/BackgroundSettingsPage";
-import { ShortcutSettingsPage } from "./pages/ShortcutSettingsPage";
-import { MusicPage } from "./pages/MusicPage";
 import { MusicPlayerProvider } from "./musicPlayer";
+
+const HomePage = lazy(() => import("./pages/HomePage").then((module) => ({ default: module.HomePage })));
+const NotesPage = lazy(() => import("./pages/NotesPage").then((module) => ({ default: module.NotesPage })));
+const EditorPage = lazy(() => import("./pages/EditorPage").then((module) => ({ default: module.EditorPage })));
+const GalgamePage = lazy(() => import("./pages/GalgamePage").then((module) => ({ default: module.GalgamePage })));
+const GalgameListPage = lazy(() => import("./pages/GalgameListPage").then((module) => ({ default: module.GalgameListPage })));
+const SettingsPage = lazy(() => import("./pages/SettingsPage").then((module) => ({ default: module.SettingsPage })));
+const PlaceholderPage = lazy(() => import("./pages/PlaceholderPage").then((module) => ({ default: module.PlaceholderPage })));
+const CheckInPage = lazy(() => import("./pages/CheckInPage").then((module) => ({ default: module.CheckInPage })));
+const TrashPage = lazy(() => import("./pages/TrashPage").then((module) => ({ default: module.TrashPage })));
+const NotebooksPage = lazy(() => import("./pages/NotebooksPage").then((module) => ({ default: module.NotebooksPage })));
+const NotebookDirectoryPage = lazy(() => import("./pages/NotebookDirectoryPage").then((module) => ({ default: module.NotebookDirectoryPage })));
+const NoteReaderPage = lazy(() => import("./pages/NoteReaderPage").then((module) => ({ default: module.NoteReaderPage })));
+const TemplatesPage = lazy(() => import("./pages/TemplatesPage").then((module) => ({ default: module.TemplatesPage })));
+const BackgroundSettingsPage = lazy(() => import("./pages/BackgroundSettingsPage").then((module) => ({ default: module.BackgroundSettingsPage })));
+const ShortcutSettingsPage = lazy(() => import("./pages/ShortcutSettingsPage").then((module) => ({ default: module.ShortcutSettingsPage })));
+const MusicPage = lazy(() => import("./pages/MusicPage").then((module) => ({ default: module.MusicPage })));
 
 function AppContent() {
   const { loading, initialized, desktop } = useLibrary();
