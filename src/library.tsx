@@ -11,6 +11,7 @@ import {
 import type {
   AttachmentResult,
   BackupReport,
+  BackupEstimate,
   BackupInspection,
   CheckInState,
   DailyTask,
@@ -139,7 +140,8 @@ type LibraryContextValue = {
     notebook: string,
     category?: string,
   ) => Promise<ImportReport>;
-  exportBackup: (destinationPath: string) => Promise<BackupReport>;
+  estimateBackup: (includeMusic: boolean) => Promise<BackupEstimate>;
+  exportBackup: (destinationPath: string, includeMusic: boolean) => Promise<BackupReport>;
   inspectBackup: (backupPath: string) => Promise<BackupInspection>;
   restoreBackup: (
     backupPath: string,
@@ -901,10 +903,18 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [desktop, refreshNotes, refreshOrganization],
   );
 
+  const estimateBackup = useCallback(
+    async (includeMusic: boolean) => {
+      if (!desktop) throw new Error("浏览器预览不会读取真实备份大小。");
+      return invoke<BackupEstimate>("estimate_backup", { includeMusic });
+    },
+    [desktop],
+  );
+
   const exportBackup = useCallback(
-    async (destinationPath: string) => {
+    async (destinationPath: string, includeMusic: boolean) => {
       if (!desktop) throw new Error("浏览器预览不会导出真实备份。");
-      return invoke<BackupReport>("export_backup", { destinationPath });
+      return invoke<BackupReport>("export_backup", { destinationPath, includeMusic });
     },
     [desktop],
   );
@@ -983,6 +993,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       createFromTemplate,
       previewMarkdownImport,
       importMarkdown,
+      estimateBackup,
       exportBackup,
       inspectBackup,
       restoreBackup,
@@ -1042,6 +1053,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       createFromTemplate,
       previewMarkdownImport,
       importMarkdown,
+      estimateBackup,
       exportBackup,
       inspectBackup,
       restoreBackup,

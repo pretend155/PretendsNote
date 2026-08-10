@@ -11,6 +11,7 @@ import {
   Keyboard,
   LayoutTemplate,
   LoaderCircle,
+  Music2,
   RotateCcw,
   UserRound,
   X,
@@ -22,6 +23,7 @@ import { usePreferences } from "../preferences";
 import { useLibrary } from "../library";
 import type {
   BackupInspection,
+  BackupEstimate,
   BackupReport,
   ImportPreview,
   ImportReport,
@@ -31,9 +33,17 @@ type DataWorking =
   | "preview"
   | "import"
   | "backup"
+  | "backup-estimate"
   | "restore-check"
   | "restore"
   | null;
+
+function formatBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
+  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
+}
 
 export function SettingsPage() {
   const navigate = useNavigate();
@@ -51,6 +61,7 @@ export function SettingsPage() {
     previewLocalImage,
     previewMarkdownImport,
     importMarkdown,
+    estimateBackup,
     exportBackup,
     inspectBackup,
     restoreBackup,
@@ -60,6 +71,8 @@ export function SettingsPage() {
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
   const [importReport, setImportReport] = useState<ImportReport | null>(null);
   const [backupReport, setBackupReport] = useState<BackupReport | null>(null);
+  const [backupEstimate, setBackupEstimate] = useState<BackupEstimate | null>(null);
+  const [includeMusic, setIncludeMusic] = useState(false);
   const [restoreInspection, setRestoreInspection] =
     useState<BackupInspection | null>(null);
   const [restoreDestination, setRestoreDestination] = useState("");
@@ -156,15 +169,47 @@ export function SettingsPage() {
     }
   }
 
-  async function chooseBackupDestination() {
+  async function openBackupDialog() {
     if (!desktop || dataWorking) return;
+    setDataWorking("backup-estimate");
+    setDataError("");
+    setBackupReport(null);
+    setIncludeMusic(false);
+    try {
+      setBackupEstimate(await estimateBackup(false));
+    } catch (reason) {
+      setDataError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setDataWorking(null);
+    }
+  }
+
+  async function changeBackupMusic(checked: boolean) {
+    if (dataWorking) return;
+    const previous = includeMusic;
+    setIncludeMusic(checked);
+    setDataWorking("backup-estimate");
+    setDataError("");
+    try {
+      setBackupEstimate(await estimateBackup(checked));
+    } catch (reason) {
+      setIncludeMusic(previous);
+      setDataError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setDataWorking(null);
+    }
+  }
+
+  async function chooseBackupDestination() {
+    if (!desktop || dataWorking || !backupEstimate) return;
     const destination = await open({ multiple: false, directory: true, title: "选择 ZIP 备份保存位置" });
     if (typeof destination !== "string") return;
     setDataWorking("backup");
     setDataError("");
     setBackupReport(null);
     try {
-      setBackupReport(await exportBackup(destination));
+      setBackupReport(await exportBackup(destination, includeMusic));
+      setBackupEstimate(null);
     } catch (reason) {
       setDataError(reason instanceof Error ? reason.message : String(reason));
     } finally {
@@ -253,11 +298,11 @@ export function SettingsPage() {
         <div className="data-tool-grid">
           <article><i><LayoutTemplate size={19} /></i><p>Templates</p><h3>笔记模板</h3><span>管理内置纸样和自定义 Markdown 模板。</span><button className="secondary-button compact" onClick={() => navigate("/templates")}><LayoutTemplate size={15} />管理模板</button></article>
           <article><i><FileInput size={19} /></i><p>Import</p><h3>导入 Markdown</h3><span>导入单篇笔记，或保留目录结构批量迁入。</span><footer><button className="secondary-button compact" disabled={!desktop || Boolean(dataWorking)} onClick={() => void chooseImportSource(false)}><FileInput size={14} />导入文件</button><button className="secondary-button compact" disabled={!desktop || Boolean(dataWorking)} onClick={() => void chooseImportSource(true)}><FolderInput size={14} />导入文件夹</button></footer></article>
-          <article><i><Archive size={19} /></i><p>Backup & restore</p><h3>完整 ZIP 备份</h3><span>导出完整副本，或安全恢复到新的资料库。</span><footer><button className="primary-button compact" disabled={!desktop || Boolean(dataWorking)} onClick={() => void chooseBackupDestination()}>{dataWorking === "backup" ? <LoaderCircle className="spin" size={14} /> : <Archive size={14} />}导出备份</button><button className="secondary-button compact" disabled={!desktop || Boolean(dataWorking)} onClick={() => void chooseRestoreBackup()}>{dataWorking === "restore-check" ? <LoaderCircle className="spin" size={14} /> : <RotateCcw size={14} />}从备份恢复</button></footer></article>
+          <article><i><Archive size={19} /></i><p>Backup & restore</p><h3>完整 ZIP 备份</h3><span>默认轻量备份笔记；也可明确带上本地音乐。</span><footer><button className="primary-button compact" disabled={!desktop || Boolean(dataWorking)} onClick={() => void openBackupDialog()}>{dataWorking === "backup-estimate" ? <LoaderCircle className="spin" size={14} /> : <Archive size={14} />}导出备份</button><button className="secondary-button compact" disabled={!desktop || Boolean(dataWorking)} onClick={() => void chooseRestoreBackup()}>{dataWorking === "restore-check" ? <LoaderCircle className="spin" size={14} /> : <RotateCcw size={14} />}从备份恢复</button></footer></article>
         </div>
         {!desktop && <p className="data-tool-notice">浏览器视觉预览不会读取、导入、备份或恢复本地文件。</p>}
         {dataError && !restoreInspection && <p className="data-tool-error"><AlertTriangle size={14} />{dataError}</p>}
-        {backupReport && <div className="backup-success"><CheckCircle2 size={17} /><div><strong>完整备份已生成</strong><span>{backupReport.path}</span><small>{backupReport.fileCount} 个文件 · {(backupReport.sizeBytes / 1024 / 1024).toFixed(2)} MB</small></div></div>}
+        {backupReport && <div className="backup-success"><CheckCircle2 size={17} /><div><strong>完整备份已生成</strong><span>{backupReport.path}</span><small>{backupReport.fileCount} 个文件 · {formatBytes(backupReport.sizeBytes)} · {backupReport.musicIncluded ? "包含本地音乐" : "轻量备份，不含音乐"}</small></div></div>}
       </section>
 
       <section className="settings-list"><label><div><strong>减少动态效果</strong><span>关闭卡片位移、逐张淡入与鼠标跟随柔光。</span></div><input type="checkbox" checked={reduceMotion} onChange={(event) => setReduceMotion(event.target.checked)} /></label><label><div><strong>舒适布局</strong><span>使用更大的卡片间距，适合日常浏览。</span></div><input type="checkbox" defaultChecked /></label></section>
@@ -268,7 +313,9 @@ export function SettingsPage() {
 
       {importReport && <div className="data-dialog-backdrop" role="presentation"><section className="import-dialog report-dialog" role="dialog" aria-modal="true" aria-labelledby="report-dialog-title"><button className="dialog-close" aria-label="关闭" onClick={() => setImportReport(null)}><X size={18} /></button><p>Import report</p><header><div><h2 id="report-dialog-title">导入完成</h2><span>每一篇笔记的结果都记录在下面。</span></div></header><div className="report-summary"><span className="success">成功 <strong>{importReport.successCount}</strong></span><span>警告 <strong>{importReport.warningCount}</strong></span><span>跳过 <strong>{importReport.skippedCount}</strong></span><span className="failed">失败 <strong>{importReport.failureCount}</strong></span></div><div className="import-preview-list report-list">{importReport.entries.map((entry, index) => <article className={entry.status} key={`${entry.sourcePath}-${index}`}><div><strong>{entry.title}</strong><span>{entry.sourcePath}</span></div><p>{entry.status === "success" ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}{entry.message}</p></article>)}</div><footer><span>源 Markdown 和图片没有被移动或修改。</span><div><button className="secondary-button" onClick={() => setImportReport(null)}>关闭</button><button className="primary-button" disabled={importReport.successCount === 0} onClick={() => navigate("/notes")}>查看全部笔记</button></div></footer></section></div>}
 
-      {restoreInspection && <div className="data-dialog-backdrop" role="presentation"><section className="import-dialog restore-dialog" role="dialog" aria-modal="true" aria-labelledby="restore-dialog-title"><button className="dialog-close" aria-label="关闭" disabled={dataWorking === "restore"} onClick={() => { setRestoreInspection(null); setDataError(""); }}><X size={18} /></button><p>Restore preview</p><header><div><h2 id="restore-dialog-title">恢复完整备份</h2><span>{restoreInspection.path}</span></div><div className="restore-format"><strong>v{restoreInspection.formatVersion}</strong><span>备份格式</span></div></header><div className="restore-summary"><div><span>创建时间</span><strong>{new Date(restoreInspection.createdAt).toLocaleString()}</strong></div><div><span>应用版本</span><strong>{restoreInspection.applicationVersion}</strong></div><div><span>文件</span><strong>{restoreInspection.fileCount} 个</strong></div><div><span>解压大小</span><strong>{(restoreInspection.uncompressedBytes / 1024 / 1024).toFixed(2)} MB</strong></div></div><div className="restore-areas">{Object.entries(restoreInspection.areaCounts).map(([name, count]) => <span key={name}>{name}<strong>{count}</strong></span>)}</div><div className="restore-safety-note"><CheckCircle2 size={16} /><div><strong>恢复到新资料库</strong><span>当前资料库不会被覆盖。完成后软件将切换到新目录并重新载入。</span></div></div><label className="restore-destination">新资料库的父目录<div><input readOnly value={restoreDestination} placeholder="尚未选择恢复位置" /><button className="secondary-button compact" disabled={dataWorking === "restore"} onClick={() => void chooseRestoreDestination()}><FolderInput size={14} />选择位置</button></div></label>{dataError && <p className="data-tool-error"><AlertTriangle size={14} />{dataError}</p>}<footer><span>ZIP 与当前资料库都不会被移动或修改。</span><div><button className="secondary-button" disabled={dataWorking === "restore"} onClick={() => setRestoreInspection(null)}>取消</button><button className="primary-button" disabled={!restoreDestination || dataWorking === "restore"} onClick={() => void confirmRestore()}>{dataWorking === "restore" && <LoaderCircle className="spin" size={15} />}恢复并切换</button></div></footer></section></div>}
+      {backupEstimate && <div className="data-dialog-backdrop" role="presentation"><section className="import-dialog backup-dialog" role="dialog" aria-modal="true" aria-labelledby="backup-dialog-title"><button className="dialog-close" aria-label="关闭" disabled={Boolean(dataWorking)} onClick={() => { setBackupEstimate(null); setDataError(""); }}><X size={18} /></button><p>Backup plan</p><header><div><h2 id="backup-dialog-title">确认完整备份内容</h2><span>先选择备份范围，确认后再选择 ZIP 保存位置。</span></div><div className="backup-plan-stamp"><Archive size={19} /><span>{includeMusic ? "FULL" : "LITE"}</span></div></header><div className="backup-estimate-summary"><article><span>预计文件</span><strong>{backupEstimate.fileCount}</strong><small>包含清单与数据库快照</small></article><article><span>预计体积</span><strong>{formatBytes(backupEstimate.sizeBytes)}</strong><small>ZIP 压缩前估算</small></article><article className={includeMusic ? "music-active" : ""}><span>本地音乐</span><strong>{backupEstimate.musicFileCount} 个文件</strong><small>{formatBytes(backupEstimate.musicSizeBytes)}</small></article></div><label className={`backup-music-option ${includeMusic ? "active" : ""}`}><span className="backup-music-icon"><Music2 size={20} /></span><span><strong>包含本地音乐</strong><small>同时备份歌曲、歌词、歌单和音乐回收区。音频较多时 ZIP 会明显变大。</small></span><input type="checkbox" checked={includeMusic} disabled={Boolean(dataWorking)} onChange={(event) => void changeBackupMusic(event.target.checked)} /></label><div className="restore-safety-note"><CheckCircle2 size={16} /><div><strong>{includeMusic ? "完整音乐资料会进入备份" : "当前为轻量备份"}</strong><span>{includeMusic ? "源歌曲不会被移动；恢复时歌曲与歌单会进入全新的资料库。" : "音乐文件与音乐索引都会排除，恢复后不会出现无法播放的空歌曲。"}</span></div></div>{dataError && <p className="data-tool-error"><AlertTriangle size={14} />{dataError}</p>}<footer><span>导出使用临时文件校验，完成后才生成正式 ZIP。</span><div><button className="secondary-button" disabled={Boolean(dataWorking)} onClick={() => setBackupEstimate(null)}>取消</button><button className="primary-button" disabled={Boolean(dataWorking)} onClick={() => void chooseBackupDestination()}>{dataWorking === "backup-estimate" ? <LoaderCircle className="spin" size={15} /> : <Archive size={15} />}选择位置并导出</button></div></footer></section></div>}
+
+      {restoreInspection && <div className="data-dialog-backdrop" role="presentation"><section className="import-dialog restore-dialog" role="dialog" aria-modal="true" aria-labelledby="restore-dialog-title"><button className="dialog-close" aria-label="关闭" disabled={dataWorking === "restore"} onClick={() => { setRestoreInspection(null); setDataError(""); }}><X size={18} /></button><p>Restore preview</p><header><div><h2 id="restore-dialog-title">恢复完整备份</h2><span>{restoreInspection.path}</span></div><div className="restore-format"><strong>v{restoreInspection.formatVersion}</strong><span>{restoreInspection.musicIncluded ? "包含音乐" : "不含音乐"}</span></div></header><div className="restore-summary"><div><span>创建时间</span><strong>{new Date(restoreInspection.createdAt).toLocaleString()}</strong></div><div><span>应用版本</span><strong>{restoreInspection.applicationVersion}</strong></div><div><span>文件</span><strong>{restoreInspection.fileCount} 个</strong></div><div><span>解压大小</span><strong>{(restoreInspection.uncompressedBytes / 1024 / 1024).toFixed(2)} MB</strong></div></div><div className="restore-areas">{Object.entries(restoreInspection.areaCounts).map(([name, count]) => <span key={name}>{name}<strong>{count}</strong></span>)}</div><div className="restore-safety-note"><CheckCircle2 size={16} /><div><strong>恢复到新资料库 · {restoreInspection.musicIncluded ? "包含本地音乐" : "轻量备份"}</strong><span>当前资料库不会被覆盖。完成后软件将切换到新目录并重新载入。</span></div></div><label className="restore-destination">新资料库的父目录<div><input readOnly value={restoreDestination} placeholder="尚未选择恢复位置" /><button className="secondary-button compact" disabled={dataWorking === "restore"} onClick={() => void chooseRestoreDestination()}><FolderInput size={14} />选择位置</button></div></label>{dataError && <p className="data-tool-error"><AlertTriangle size={14} />{dataError}</p>}<footer><span>ZIP 与当前资料库都不会被移动或修改。</span><div><button className="secondary-button" disabled={dataWorking === "restore"} onClick={() => setRestoreInspection(null)}>取消</button><button className="primary-button" disabled={!restoreDestination || dataWorking === "restore"} onClick={() => void confirmRestore()}>{dataWorking === "restore" && <LoaderCircle className="spin" size={15} />}恢复并切换</button></div></footer></section></div>}
 
       {(dataWorking === "backup" || dataWorking === "restore") && <div className="data-operation-backdrop"><LoaderCircle className="spin" size={26} /><strong>{dataWorking === "backup" ? "正在整理并校验完整备份…" : "正在恢复并检查新资料库…"}</strong><span>请不要关闭软件。</span></div>}
     </div>

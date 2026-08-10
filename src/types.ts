@@ -225,6 +225,15 @@ export type BackupReport = {
   fileCount: number;
   sizeBytes: number;
   areaCounts: Record<string, number>;
+  musicIncluded: boolean;
+};
+
+export type BackupEstimate = {
+  includeMusic: boolean;
+  fileCount: number;
+  sizeBytes: number;
+  musicFileCount: number;
+  musicSizeBytes: number;
 };
 
 export type BackupInspection = {
@@ -235,6 +244,7 @@ export type BackupInspection = {
   fileCount: number;
   uncompressedBytes: number;
   areaCounts: Record<string, number>;
+  musicIncluded: boolean;
 };
 
 export type RestoreBackupReport = {

@@ -381,6 +381,22 @@ struct BackupReport {
     file_count: usize,
     size_bytes: u64,
     area_counts: BTreeMap<String, usize>,
+    music_included: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BackupEstimate {
+    include_music: bool,
+    file_count: usize,
+    size_bytes: u64,
+    music_file_count: usize,
+    music_size_bytes: u64,
+}
+
+struct BackupPayload {
+    files: Vec<(PathBuf, String)>,
+    area_counts: BTreeMap<String, usize>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -393,6 +409,7 @@ struct BackupInspection {
     file_count: usize,
     uncompressed_bytes: u64,
     area_counts: BTreeMap<String, usize>,
+    music_included: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -4184,6 +4201,10 @@ fn collect_backup_files(
     for entry in entries {
         let path = entry.path();
         let metadata = fs::symlink_metadata(&path).map_err(message)?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
         if metadata.file_type().is_symlink() {
             continue;
         }
@@ -4194,15 +4215,11 @@ fn collect_backup_files(
         if !metadata.is_file() {
             continue;
         }
-        let name = entry.file_name().to_string_lossy().to_string();
         let extension = path
             .extension()
             .and_then(|value| value.to_str())
             .unwrap_or("");
-        if name.starts_with('.')
-            || extension.eq_ignore_ascii_case("tmp")
-            || extension.eq_ignore_ascii_case("bak")
-        {
+        if extension.eq_ignore_ascii_case("tmp") || extension.eq_ignore_ascii_case("bak") {
             continue;
         }
         let relative = path
@@ -4215,7 +4232,80 @@ fn collect_backup_files(
     Ok(())
 }
 
-fn export_backup_at(library: &Path, destination: &Path) -> Result<BackupReport, String> {
+fn collect_backup_payload(library: &Path, include_music: bool) -> Result<BackupPayload, String> {
+    let mut files = Vec::<(PathBuf, String)>::new();
+    let mut area_counts = BTreeMap::<String, usize>::new();
+    for area in ["notes", "galgames", "templates", "themes", "config"] {
+        let directory = library.join(area);
+        let before = files.len();
+        if directory.is_dir() {
+            collect_backup_files(library, &directory, &mut files)?;
+        }
+        area_counts.insert(area.to_string(), files.len() - before);
+    }
+    let trash_notes = library.join("trash").join("notes");
+    let before_trash = files.len();
+    if trash_notes.is_dir() {
+        collect_backup_files(library, &trash_notes, &mut files)?;
+    }
+    if include_music {
+        let trash_music = library.join("trash").join("music");
+        if trash_music.is_dir() {
+            collect_backup_files(library, &trash_music, &mut files)?;
+        }
+    }
+    area_counts.insert("trash".to_string(), files.len() - before_trash);
+    let before_music = files.len();
+    if include_music {
+        let music = library.join("music");
+        if music.is_dir() {
+            collect_backup_files(library, &music, &mut files)?;
+        }
+    }
+    area_counts.insert("music".to_string(), files.len() - before_music);
+    Ok(BackupPayload { files, area_counts })
+}
+
+fn estimate_backup_at(library: &Path, include_music: bool) -> Result<BackupEstimate, String> {
+    let files = collect_backup_payload(library, include_music)?.files;
+    let music_source_files = if include_music {
+        files.clone()
+    } else {
+        collect_backup_payload(library, true)?.files
+    };
+    let mut size_bytes = fs::metadata(database_path(library)).map_err(message)?.len();
+    for (path, _) in &files {
+        let size = fs::metadata(path).map_err(message)?.len();
+        size_bytes = size_bytes
+            .checked_add(size)
+            .ok_or_else(|| "备份预计大小溢出".to_string())?;
+    }
+    let music_files = music_source_files
+        .iter()
+        .filter(|(_, relative)| {
+            relative.starts_with("music/") || relative.starts_with("trash/music/")
+        })
+        .collect::<Vec<_>>();
+    let music_file_count = music_files.len();
+    let music_size_bytes = music_files.iter().try_fold(0u64, |total, (path, _)| {
+        total
+            .checked_add(fs::metadata(path).map_err(message)?.len())
+            .ok_or_else(|| "音乐预计大小溢出".to_string())
+    })?;
+    Ok(BackupEstimate {
+        include_music,
+        file_count: files.len() + 2,
+        size_bytes,
+        music_file_count,
+        music_size_bytes,
+    })
+}
+
+fn export_backup_at(
+    library: &Path,
+    destination: &Path,
+    include_music: bool,
+) -> Result<BackupReport, String> {
     if !destination.is_dir() {
         return Err("请选择一个存在的备份保存文件夹".to_string());
     }
@@ -4237,7 +4327,7 @@ fn export_backup_at(library: &Path, destination: &Path) -> Result<BackupReport, 
         .execute("VACUUM INTO ?1", [snapshot.to_string_lossy().as_ref()])
         .map_err(message)?;
     drop(connection);
-    {
+    if !include_music {
         let snapshot_connection = Connection::open(&snapshot).map_err(message)?;
         snapshot_connection
             .execute_batch(
@@ -4251,24 +4341,10 @@ fn export_backup_at(library: &Path, destination: &Path) -> Result<BackupReport, 
     }
 
     let result = (|| -> Result<BackupReport, String> {
-        let mut files = Vec::<(PathBuf, String)>::new();
-        let mut area_counts = BTreeMap::<String, usize>::new();
-        for area in ["notes", "galgames", "templates", "themes", "config"] {
-            let directory = library.join(area);
-            if directory.is_dir() {
-                let before = files.len();
-                collect_backup_files(library, &directory, &mut files)?;
-                area_counts.insert(area.to_string(), files.len() - before);
-            } else {
-                area_counts.insert(area.to_string(), 0);
-            }
-        }
-        let trash_notes = library.join("trash").join("notes");
-        let before_trash = files.len();
-        if trash_notes.is_dir() {
-            collect_backup_files(library, &trash_notes, &mut files)?;
-        }
-        area_counts.insert("trash".to_string(), files.len() - before_trash);
+        let BackupPayload {
+            mut files,
+            mut area_counts,
+        } = collect_backup_payload(library, include_music)?;
         files.push((snapshot.clone(), "database/pretend-note.db".to_string()));
         area_counts.insert("database".to_string(), 1);
         let manifest = serde_json::to_vec_pretty(&serde_json::json!({
@@ -4279,7 +4355,7 @@ fn export_backup_at(library: &Path, destination: &Path) -> Result<BackupReport, 
             "libraryName": library.file_name().and_then(|value| value.to_str()).unwrap_or(LIBRARY_NAME),
             "fileCount": files.len() + 1,
             "areas": area_counts,
-            "musicIncluded": false,
+            "musicIncluded": include_music,
         }))
         .map_err(message)?;
         let output = fs::OpenOptions::new()
@@ -4316,6 +4392,7 @@ fn export_backup_at(library: &Path, destination: &Path) -> Result<BackupReport, 
             file_count: files.len() + 1,
             size_bytes,
             area_counts,
+            music_included: include_music,
         })
     })();
     let _ = fs::remove_file(&snapshot);
@@ -4351,7 +4428,14 @@ fn checked_backup_entry_path(name: &str) -> Result<PathBuf, String> {
     if name != "manifest.json"
         && !matches!(
             first,
-            "notes" | "galgames" | "templates" | "themes" | "config" | "trash" | "database"
+            "notes"
+                | "galgames"
+                | "templates"
+                | "themes"
+                | "config"
+                | "trash"
+                | "database"
+                | "music"
         )
     {
         return Err(format!("备份包含未知顶层区域：{first}"));
@@ -4384,6 +4468,7 @@ fn inspect_backup_at(path: &Path) -> Result<BackupInspection, String> {
     let mut seen = HashSet::new();
     let mut total = 0u64;
     let mut has_database = false;
+    let mut has_music_files = false;
     for index in 0..archive.len() {
         let entry = archive.by_index(index).map_err(message)?;
         let name = entry.name().to_string();
@@ -4406,6 +4491,9 @@ fn inspect_backup_at(path: &Path) -> Result<BackupInspection, String> {
         }
         if name == "database/pretend-note.db" && !entry.is_dir() {
             has_database = true;
+        }
+        if !entry.is_dir() && (name.starts_with("music/") || name.starts_with("trash/music/")) {
+            has_music_files = true;
         }
     }
     if !has_database {
@@ -4446,6 +4534,13 @@ fn inspect_backup_at(path: &Path) -> Result<BackupInspection, String> {
     if manifest_count != archive_len {
         return Err("备份文件数量与清单不一致，文件可能不完整".to_string());
     }
+    let music_included = manifest
+        .get("musicIncluded")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    if has_music_files && !music_included {
+        return Err("备份清单声明不包含音乐，但 ZIP 中存在音乐文件".to_string());
+    }
     let area_counts = manifest
         .get("areas")
         .and_then(serde_json::Value::as_object)
@@ -4474,6 +4569,7 @@ fn inspect_backup_at(path: &Path) -> Result<BackupInspection, String> {
         file_count: archive_len,
         uncompressed_bytes: total,
         area_counts,
+        music_included,
     })
 }
 
@@ -4488,6 +4584,58 @@ fn restored_directory_name(destination: &Path) -> PathBuf {
             &Uuid::new_v4().to_string()[..8]
         ))
     }
+}
+
+fn validate_restored_music_files(library: &Path, connection: &Connection) -> Result<(), String> {
+    let mut statement = connection
+        .prepare("SELECT id,audio_relative_path,lyrics_relative_path,deleted_at FROM music_tracks")
+        .map_err(message)?;
+    let tracks = statement
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, Option<i64>>(3)?,
+            ))
+        })
+        .map_err(message)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(message)?;
+    for (id, audio_relative, lyrics_relative, deleted_at) in tracks {
+        let prefix = format!("music/tracks/{id}/");
+        let audio_normalized = audio_relative.replace('\\', "/");
+        if !audio_normalized.starts_with(&prefix) {
+            return Err(format!("音乐备份包含无效歌曲路径：{audio_relative}"));
+        }
+        let directory = if deleted_at.is_some() {
+            trash_music_directory(library, &id)?
+        } else {
+            music_track_directory(library, &id)?
+        };
+        let audio_name = Path::new(&audio_relative)
+            .file_name()
+            .ok_or_else(|| format!("歌曲 {id} 缺少音频文件名"))?;
+        if !directory.join(audio_name).is_file() {
+            return Err(format!("音乐备份缺少歌曲 {id} 的音频文件"));
+        }
+        if !directory.join("track.json").is_file() {
+            return Err(format!("音乐备份缺少歌曲 {id} 的元数据"));
+        }
+        if let Some(lyrics_relative) = lyrics_relative {
+            let lyrics_normalized = lyrics_relative.replace('\\', "/");
+            if !lyrics_normalized.starts_with(&prefix) {
+                return Err(format!("音乐备份包含无效歌词路径：{lyrics_relative}"));
+            }
+            let lyrics_name = Path::new(&lyrics_relative)
+                .file_name()
+                .ok_or_else(|| format!("歌曲 {id} 缺少歌词文件名"))?;
+            if !directory.join(lyrics_name).is_file() {
+                return Err(format!("音乐备份缺少歌曲 {id} 的歌词文件"));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn extract_backup_to_new_library(
@@ -4545,6 +4693,8 @@ fn extract_backup_to_new_library(
             "trash",
             "database",
             "config",
+            "music/tracks",
+            "trash/music",
         ] {
             fs::create_dir_all(temporary.join(directory)).map_err(message)?;
         }
@@ -4562,6 +4712,7 @@ fn extract_backup_to_new_library(
                     Err(format!("恢复数据库完整性检查失败：{result}"))
                 }
             })?;
+        validate_restored_music_files(&temporary, &connection)?;
         drop(connection);
         fs::rename(&temporary, &final_directory).map_err(message)?;
         Ok(())
@@ -5789,8 +5940,21 @@ fn import_markdown(
 }
 
 #[tauri::command]
-fn export_backup(app: tauri::AppHandle, destination_path: String) -> Result<BackupReport, String> {
-    export_backup_at(&library_path(&app)?, Path::new(&destination_path))
+fn estimate_backup(app: tauri::AppHandle, include_music: bool) -> Result<BackupEstimate, String> {
+    estimate_backup_at(&library_path(&app)?, include_music)
+}
+
+#[tauri::command]
+fn export_backup(
+    app: tauri::AppHandle,
+    destination_path: String,
+    include_music: bool,
+) -> Result<BackupReport, String> {
+    export_backup_at(
+        &library_path(&app)?,
+        Path::new(&destination_path),
+        include_music,
+    )
 }
 
 #[tauri::command]
@@ -6986,7 +7150,7 @@ mod tests {
         fs::write(library.join("themes").join("ignored.tmp"), b"temp").unwrap();
         let destination = root.path().join("exports");
         fs::create_dir_all(&destination).unwrap();
-        let report = export_backup_at(&library, &destination).unwrap();
+        let report = export_backup_at(&library, &destination, false).unwrap();
         assert!(Path::new(&report.path).is_file());
         assert!(report.file_count >= 4);
 
@@ -7030,6 +7194,44 @@ mod tests {
         writer.finish().unwrap();
         let error = inspect_backup_at(&archive_path).unwrap_err();
         assert!(error.contains("不安全路径"));
+    }
+
+    #[test]
+    fn rejects_music_files_when_manifest_declares_lightweight_backup() {
+        let root = tempfile::tempdir().unwrap();
+        let library = initialize_library_at(root.path()).unwrap();
+        let archive_path = root.path().join("mismatched-music.zip");
+        let output = fs::File::create(&archive_path).unwrap();
+        let mut writer = ZipWriter::new(output);
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        writer.start_file("manifest.json", options).unwrap();
+        writer
+            .write_all(
+                serde_json::to_string(&serde_json::json!({
+                    "formatVersion": 1,
+                    "application": "Pretend's Note",
+                    "applicationVersion": "0.1.0",
+                    "createdAt": chrono::Local::now().to_rfc3339(),
+                    "fileCount": 3,
+                    "areas": {"database": 1, "music": 1},
+                    "musicIncluded": false
+                }))
+                .unwrap()
+                .as_bytes(),
+            )
+            .unwrap();
+        writer
+            .start_file("database/pretend-note.db", options)
+            .unwrap();
+        let mut database = fs::File::open(database_path(&library)).unwrap();
+        std::io::copy(&mut database, &mut writer).unwrap();
+        writer
+            .start_file("music/tracks/fake/audio.mp3", options)
+            .unwrap();
+        writer.write_all(b"fake-audio").unwrap();
+        writer.finish().unwrap();
+        let error = inspect_backup_at(&archive_path).unwrap_err();
+        assert!(error.contains("清单声明不包含音乐"));
     }
 
     #[test]
@@ -7163,6 +7365,76 @@ mod tests {
     }
 
     #[test]
+    fn optionally_backs_up_and_restores_music_library() {
+        let root = tempfile::tempdir().unwrap();
+        let library = initialize_library_at(root.path()).unwrap();
+        let active_source = root.path().join("活动歌曲 - 歌手.mp3");
+        let trashed_source = root.path().join("回收歌曲 - 歌手.mp3");
+        fs::write(
+            &active_source,
+            b"ID3\x04\x00\x00\x00\x00\x00\x00active-audio",
+        )
+        .unwrap();
+        fs::write(
+            &trashed_source,
+            b"ID3\x04\x00\x00\x00\x00\x00\x00trashed-audio",
+        )
+        .unwrap();
+        let imported = import_music_at(
+            &library,
+            ImportMusicInput {
+                audio_paths: vec![
+                    active_source.to_string_lossy().to_string(),
+                    trashed_source.to_string_lossy().to_string(),
+                ],
+                lyric_paths: Vec::new(),
+            },
+        )
+        .unwrap()
+        .imported;
+        let playlists = create_music_playlist_at(&library, "备份歌单").unwrap();
+        set_music_playlist_track_at(&library, &playlists[0].id, &imported[0].id, true).unwrap();
+        move_music_to_trash_at(&library, &imported[1].id).unwrap();
+
+        let without_music = estimate_backup_at(&library, false).unwrap();
+        let with_music = estimate_backup_at(&library, true).unwrap();
+        assert!(without_music.music_file_count >= 4);
+        assert_eq!(without_music.music_file_count, with_music.music_file_count);
+        assert!(with_music.music_file_count >= 4);
+        assert!(with_music.music_size_bytes > 0);
+        assert!(with_music.file_count > without_music.file_count);
+
+        let destination = root.path().join("music-exports");
+        fs::create_dir_all(&destination).unwrap();
+        let plain_report = export_backup_at(&library, &destination, false).unwrap();
+        let (plain_restored, plain_inspection) =
+            extract_backup_to_new_library(&library, Path::new(&plain_report.path), &destination)
+                .unwrap();
+        assert!(!plain_inspection.music_included);
+        assert!(list_music_tracks_at(&plain_restored).unwrap().is_empty());
+        assert!(list_trashed_music_at(&plain_restored).unwrap().is_empty());
+        assert!(list_music_playlists_at(&plain_restored).unwrap().is_empty());
+
+        let full_report = export_backup_at(&library, &destination, true).unwrap();
+        let inspection = inspect_backup_at(Path::new(&full_report.path)).unwrap();
+        assert!(inspection.music_included);
+        assert!(inspection.area_counts.get("music").copied().unwrap_or(0) > 0);
+        let (restored, _) =
+            extract_backup_to_new_library(&library, Path::new(&full_report.path), &destination)
+                .unwrap();
+        assert_eq!(list_music_tracks_at(&restored).unwrap().len(), 1);
+        assert_eq!(list_trashed_music_at(&restored).unwrap().len(), 1);
+        let restored_playlists = list_music_playlists_at(&restored).unwrap();
+        assert_eq!(restored_playlists.len(), 1);
+        assert_eq!(
+            restored_playlists[0].track_ids,
+            vec![imported[0].id.clone()]
+        );
+        assert!(active_source.is_file());
+        assert!(trashed_source.is_file());
+    }
+
+    #[test]
     fn edits_trashes_restores_and_permanently_deletes_music() {
         let root = tempfile::tempdir().unwrap();
         let library = initialize_library_at(root.path()).unwrap();
@@ -7219,7 +7491,7 @@ mod tests {
         assert_eq!(restored.artist, "新歌手");
         assert!(music_track_directory(&library, &id).unwrap().is_dir());
         move_music_to_trash_at(&library, &id).unwrap();
-        let report = export_backup_at(&library, root.path()).unwrap();
+        let report = export_backup_at(&library, root.path(), false).unwrap();
         let mut archive =
             ZipArchive::new(fs::File::open(Path::new(&report.path)).unwrap()).unwrap();
         assert!((0..archive.len()).all(|index| {
@@ -7339,6 +7611,7 @@ pub fn run() {
             create_note_from_template,
             preview_markdown_import,
             import_markdown,
+            estimate_backup,
             export_backup,
             inspect_backup,
             restore_backup,
