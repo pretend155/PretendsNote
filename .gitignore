@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.tools/
+.artifacts/
+artifacts/
+src-tauri/target/
+*.tsbuildinfo
+vite.config.js
+vite.config.d.ts
+*.log
+tmp-rust-check/
+测试版/
+发布候选/
+正式发布/
+.publish/

@@ -1,0 +1,323 @@
+import {
+  AlertTriangle,
+  ArrowLeft,
+  BookOpen,
+  CalendarCheck2,
+  Check,
+  Gamepad2,
+  ImagePlus,
+  Library,
+  LoaderCircle,
+  Disc3,
+  Music2,
+  RotateCcw,
+  Save,
+  SlidersHorizontal,
+  SwatchBook,
+  Bookmark,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
+import { useNavigate } from "react-router-dom";
+import { usePreferences, type BackgroundKind } from "../preferences";
+import { useLibrary } from "../library";
+import {
+  cloneAppearance,
+  DEFAULT_APPEARANCE,
+  hasReadabilityRisk,
+  sceneVariables,
+  THEME_PRESETS,
+  themeVariables,
+} from "../appearance";
+import type { AppearanceSettings, MusicVisualSettings, SceneAppearance } from "../types";
+import { CroppedImage, ImageCropDialog, type CropValues } from "../components/ImageCropDialog";
+
+const scenes: Array<{
+  kind: BackgroundKind;
+  label: string;
+  title: string;
+  copy: string;
+  icon: typeof BookOpen;
+}> = [
+  { kind: "home", label: "Study room", title: "首页与笔记列表", copy: "欢迎页、笔记列表与阅读入口共享这一束光。", icon: BookOpen },
+  { kind: "checkIn", label: "Daily rhythm", title: "学习打卡", copy: "月历、今日任务和学习足迹的安静底色。", icon: CalendarCheck2 },
+  { kind: "galgame", label: "Visual archive", title: "Galgame 档案室", copy: "横屏封面收藏架背后的档案氛围。", icon: Gamepad2 },
+  { kind: "bookshelf", label: "Private shelves", title: "笔记本书架", copy: "书封与纸质层板背后的私人收藏空间。", icon: Library },
+  { kind: "music", label: "Local record room", title: "音乐室", copy: "唱片、歌词与私人歌单背后的夜色。", icon: Music2 },
+  { kind: "bookmarks", label: "Web ticket wall", title: "网址收藏", copy: "网站票根与书签印章背后的私人网络入口。", icon: Bookmark },
+];
+
+type SliderKey = "opacity" | "blur" | "brightness" | "maskStrength";
+
+const sliderFields: Array<{ key: SliderKey; label: string; min: number; max: number; unit: string }> = [
+  { key: "opacity", label: "照片透明度", min: 20, max: 100, unit: "%" },
+  { key: "blur", label: "柔焦模糊", min: 0, max: 16, unit: "px" },
+  { key: "brightness", label: "照片亮度", min: 60, max: 130, unit: "%" },
+  { key: "maskStrength", label: "遮罩强度", min: 0, max: 90, unit: "%" },
+];
+
+export function BackgroundSettingsPage() {
+  const navigate = useNavigate();
+  const { desktop, previewLocalImage } = useLibrary();
+  const {
+    background,
+    checkInBackground,
+    galgameBackground,
+    bookshelfBackground,
+    musicBackground,
+    bookmarksBackground,
+    appearance,
+    saveAppearance,
+    saveBackground,
+    refreshAppearance,
+    refreshBackgrounds,
+  } = usePreferences();
+  const [draft, setDraft] = useState<AppearanceSettings>(() => cloneAppearance(appearance));
+  const [working, setWorking] = useState<BackgroundKind | "theme" | null>(null);
+  const [saved, setSaved] = useState<BackgroundKind | "theme" | null>(null);
+  const [errors, setErrors] = useState<Partial<Record<BackgroundKind | "theme", string>>>({});
+  const touched = useRef(false);
+  const [musicVisual, setMusicVisual] = useState<MusicVisualSettings>({ discPath: null, discFocusX: 50, discFocusY: 50, discZoom: 1 });
+  const [discCrop, setDiscCrop] = useState<{ sourcePath: string | null; preview: string; value: CropValues } | null>(null);
+  const values: Record<BackgroundKind, string> = {
+    home: background,
+    checkIn: checkInBackground,
+    galgame: galgameBackground,
+    bookshelf: bookshelfBackground,
+    music: musicBackground,
+    bookmarks: bookmarksBackground,
+  };
+
+  useEffect(() => {
+    void refreshBackgrounds();
+    void refreshAppearance();
+    if (desktop) void invoke<MusicVisualSettings>("get_music_visual_settings").then(setMusicVisual);
+  }, [desktop, refreshAppearance, refreshBackgrounds]);
+
+  async function chooseDiscImage() {
+    if (!desktop || working) return;
+    const source = await open({ multiple: false, directory: false, title: "选择音乐室共用唱片图片", filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "webp", "gif", "bmp"] }] });
+    if (typeof source !== "string") return;
+    try {
+      setDiscCrop({ sourcePath: source, preview: await previewLocalImage(source), value: { focusX: 50, focusY: 50, zoom: 1 } });
+    } catch (reason) { setErrors((current) => ({ ...current, music: String(reason) })); }
+  }
+
+  async function saveDiscCrop(value: CropValues) {
+    if (!discCrop) return;
+    setWorking("music");
+    try {
+      setMusicVisual(await invoke<MusicVisualSettings>("save_music_disc", { sourcePath: discCrop.sourcePath, focusX: value.focusX, focusY: value.focusY, zoom: value.zoom }));
+      setDiscCrop(null);
+    } catch (reason) { setErrors((current) => ({ ...current, music: String(reason) })); }
+    finally { setWorking(null); }
+  }
+
+  async function clearDiscImage() {
+    if (!desktop || working) return;
+    setWorking("music");
+    try { setMusicVisual(await invoke<MusicVisualSettings>("clear_music_disc")); }
+    catch (reason) { setErrors((current) => ({ ...current, music: String(reason) })); }
+    finally { setWorking(null); }
+  }
+
+  useEffect(() => {
+    if (!touched.current) setDraft(cloneAppearance(appearance));
+  }, [appearance]);
+
+  function editDraft(change: (current: AppearanceSettings) => AppearanceSettings) {
+    touched.current = true;
+    setSaved(null);
+    setDraft(change);
+  }
+
+  function updateScene(kind: BackgroundKind, patch: Partial<SceneAppearance>) {
+    editDraft((current) => ({
+      ...current,
+      scenes: { ...current.scenes, [kind]: { ...current.scenes[kind], ...patch } },
+    }));
+  }
+
+  async function chooseBackground(kind: BackgroundKind) {
+    if (!desktop || working) return;
+    const source = await open({
+      multiple: false,
+      directory: false,
+      title: `选择${scenes.find((item) => item.kind === kind)?.title || ""}背景`,
+      filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "webp", "gif", "bmp"] }],
+    });
+    if (typeof source !== "string") return;
+    setWorking(kind);
+    setErrors((current) => ({ ...current, [kind]: "" }));
+    try {
+      await saveBackground(kind, source);
+    } catch (reason) {
+      setErrors((current) => ({ ...current, [kind]: reason instanceof Error ? reason.message : String(reason) }));
+    } finally {
+      setWorking(null);
+    }
+  }
+
+  async function resetBackground(kind: BackgroundKind) {
+    if (!desktop || working) return;
+    setWorking(kind);
+    setErrors((current) => ({ ...current, [kind]: "" }));
+    try {
+      await saveBackground(kind, null);
+    } catch (reason) {
+      setErrors((current) => ({ ...current, [kind]: reason instanceof Error ? reason.message : String(reason) }));
+    } finally {
+      setWorking(null);
+    }
+  }
+
+  async function saveTheme() {
+    if (working) return;
+    setWorking("theme");
+    setErrors((current) => ({ ...current, theme: "" }));
+    try {
+      await saveAppearance({ ...appearance, accentColor: draft.accentColor, density: draft.density });
+      setSaved("theme");
+    } catch (reason) {
+      setErrors((current) => ({ ...current, theme: reason instanceof Error ? reason.message : String(reason) }));
+    } finally {
+      setWorking(null);
+    }
+  }
+
+  async function saveScene(kind: BackgroundKind) {
+    if (working) return;
+    setWorking(kind);
+    setErrors((current) => ({ ...current, [kind]: "" }));
+    try {
+      await saveAppearance({
+        ...appearance,
+        scenes: { ...appearance.scenes, [kind]: draft.scenes[kind] },
+      });
+      setSaved(kind);
+    } catch (reason) {
+      setErrors((current) => ({ ...current, [kind]: reason instanceof Error ? reason.message : String(reason) }));
+    } finally {
+      setWorking(null);
+    }
+  }
+
+  return (
+    <div className="settings-page background-settings-page" style={themeVariables(draft.accentColor)}>
+      <button className="back-link" onClick={() => navigate("/settings")}><ArrowLeft size={16} />返回设置</button>
+      <header className="page-heading diy-background-heading">
+        <div><p>DIY Background</p><h1>外观与背景</h1><span>先定书房的主色，再为每个场景调出舒服的光线。</span></div>
+      </header>
+
+      <section className="appearance-console film-panel">
+        <header className="appearance-section-heading">
+          <span className="appearance-icon"><SwatchBook size={18} /></span>
+          <div><p className="setting-label">Theme lab</p><h2>主题色与界面密度</h2><span>点击色片只会在本页预览，确认保存后才应用到整套软件。</span></div>
+        </header>
+        <div className="theme-lab-grid">
+          <div className="theme-palette">
+            <div className="preset-swatches">
+              {THEME_PRESETS.map((preset) => (
+                <button
+                  key={preset.value}
+                  type="button"
+                  className={draft.accentColor.toUpperCase() === preset.value ? "active" : ""}
+                  onClick={() => editDraft((current) => ({ ...current, accentColor: preset.value }))}
+                  aria-label={`使用${preset.name}主题`}
+                >
+                  <i style={{ background: preset.value }} />
+                  <span>{preset.name}</span>
+                  {draft.accentColor.toUpperCase() === preset.value && <Check size={13} />}
+                </button>
+              ))}
+            </div>
+            <label className="custom-color-field">
+              <span>自定义主题色</span>
+              <input type="color" value={draft.accentColor} onChange={(event) => editDraft((current) => ({ ...current, accentColor: event.target.value.toUpperCase() }))} />
+              <code>{draft.accentColor.toUpperCase()}</code>
+            </label>
+          </div>
+          <div className={`density-preview density-${draft.density}`}>
+            <span>Live preview</span>
+            <div className="preview-title"><i /><strong>Pretend's Note</strong></div>
+            <div className="preview-lines"><b /><b /><b /></div>
+            <div className="density-options" role="radiogroup" aria-label="界面密度">
+              <button className={draft.density === "comfortable" ? "active" : ""} onClick={() => editDraft((current) => ({ ...current, density: "comfortable" }))}>舒适</button>
+              <button className={draft.density === "compact" ? "active" : ""} onClick={() => editDraft((current) => ({ ...current, density: "compact" }))}>紧凑</button>
+            </div>
+          </div>
+        </div>
+        {errors.theme && <p className="scene-error">{errors.theme}</p>}
+        <footer className="appearance-save-row">
+          {saved === "theme" && <span className="save-confirm"><Check size={14} />主题已保存</span>}
+          <button className="primary-button" onClick={() => void saveTheme()} disabled={working !== null}>
+            {working === "theme" ? <LoaderCircle className="spin" size={15} /> : <Save size={15} />}保存主题与密度
+          </button>
+        </footer>
+      </section>
+
+      <section className="scene-settings diy-scene-settings">
+        <header className="appearance-section-heading">
+          <span className="appearance-icon"><SlidersHorizontal size={18} /></span>
+          <div><p className="setting-label">Scene darkroom</p><h2>场景调光台</h2><span>预览实时变化；每个场景需要单独点击保存。</span></div>
+        </header>
+        <div className="scene-setting-grid">
+          {scenes.map((scene) => {
+            const Icon = scene.icon;
+            const value = values[scene.kind];
+            const sceneDraft = draft.scenes[scene.kind];
+            const dirty = JSON.stringify(sceneDraft) !== JSON.stringify(appearance.scenes[scene.kind]);
+            return (
+              <article className={`scene-setting-card scene-${scene.kind.toLowerCase()} film-card`} key={scene.kind}>
+                <div className="scene-preview tunable-scene-preview" style={sceneVariables(value, sceneDraft)}>
+                  <span className="scene-bookmark">{scene.label}</span>
+                  <div className="scene-wire"><i /><i /><i /></div>
+                </div>
+                <div className="scene-setting-copy">
+                  <div className="scene-title"><Icon size={17} /><h3>{scene.title}</h3>{dirty && <span>未保存</span>}</div>
+                  <p>{scene.copy}</p>
+                  <div className="scene-controls">
+                    {sliderFields.map((field) => (
+                      <label className="scene-slider" key={field.key}>
+                        <span>{field.label}<output>{sceneDraft[field.key]}{field.unit}</output></span>
+                        <input type="range" min={field.min} max={field.max} value={sceneDraft[field.key]} onChange={(event) => updateScene(scene.kind, { [field.key]: Number(event.target.value) })} />
+                      </label>
+                    ))}
+                    <div className="scene-control-row">
+                      <label className="mask-color-field"><span>遮罩颜色</span><input type="color" value={sceneDraft.maskColor} onChange={(event) => updateScene(scene.kind, { maskColor: event.target.value.toUpperCase() })} /></label>
+                      <label><span>图片适配</span><select value={sceneDraft.fit} onChange={(event) => updateScene(scene.kind, { fit: event.target.value as "cover" | "contain" })}><option value="cover">铺满裁切</option><option value="contain">完整显示</option></select></label>
+                    </div>
+                  </div>
+                  {hasReadabilityRisk(sceneDraft) && <p className="readability-warning"><AlertTriangle size={15} />当前组合可能让文字不够清晰，建议降低亮度或增强遮罩。</p>}
+                  {errors[scene.kind] && <span className="scene-error">{errors[scene.kind]}</span>}
+                  <footer className="scene-action-groups">
+                    <div>
+                      <button className="secondary-button compact" onClick={() => void chooseBackground(scene.kind)} disabled={!desktop || working !== null}>{working === scene.kind ? <LoaderCircle className="spin" size={15} /> : <ImagePlus size={15} />}更换图片</button>
+                      <button className="text-button" onClick={() => void resetBackground(scene.kind)} disabled={!desktop || working !== null}>恢复图片</button>
+                    </div>
+                    <div>
+                      <button className="text-button" onClick={() => updateScene(scene.kind, cloneAppearance(DEFAULT_APPEARANCE).scenes[scene.kind])} disabled={working !== null}><RotateCcw size={14} />恢复参数</button>
+                      <button className="primary-button compact" onClick={() => void saveScene(scene.kind)} disabled={working !== null || !dirty}><Save size={14} />保存效果</button>
+                    </div>
+                  </footer>
+                  {saved === scene.kind && !dirty && <span className="save-confirm"><Check size={14} />该场景效果已保存</span>}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+      <section className="music-disc-settings film-panel">
+        <header className="appearance-section-heading"><span className="appearance-icon"><Disc3 size={18} /></span><div><p className="setting-label">Shared record</p><h2>音乐室共用唱片图</h2><span>所有歌曲使用同一张图片，可以随时更换、重新裁切或恢复默认。</span></div></header>
+        <div className="music-disc-setting-body">
+          <div className="disc-setting-preview">
+            {musicVisual.discPath ? <CroppedImage src={convertFileSrc(musicVisual.discPath)} alt="音乐室唱片图" value={{ focusX: musicVisual.discFocusX, focusY: musicVisual.discFocusY, zoom: musicVisual.discZoom }} /> : <Disc3 size={52} />}
+          </div>
+          <div><p>图片副本保存在资料库，不会移动或修改原照片。方形裁切会同步应用到音乐室中央唱片。</p><div className="disc-setting-actions"><button className="secondary-button" onClick={() => void chooseDiscImage()} disabled={!desktop || working !== null}><ImagePlus size={15} />{musicVisual.discPath ? "更换唱片图" : "选择唱片图"}</button>{musicVisual.discPath && <button className="secondary-button" onClick={() => setDiscCrop({ sourcePath: null, preview: convertFileSrc(musicVisual.discPath!), value: { focusX: musicVisual.discFocusX, focusY: musicVisual.discFocusY, zoom: musicVisual.discZoom } })}>调整裁切</button>}<button className="text-button" onClick={() => void clearDiscImage()} disabled={!musicVisual.discPath || working !== null}>恢复默认</button></div></div>
+        </div>
+      </section>
+      {discCrop && <ImageCropDialog image={discCrop.preview} title="调整唱片图片" description="唱片使用正方形构图，拖动并缩放到喜欢的位置。" aspectRatio="1 / 1" value={discCrop.value} onCancel={() => setDiscCrop(null)} onConfirm={(value) => void saveDiscCrop(value)} />}
+    </div>
+  );
+}
