@@ -1,6 +1,6 @@
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use regex::Regex;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{hash_map::DefaultHasher, BTreeMap, HashMap, HashSet},
@@ -15,7 +15,11 @@ use tauri::Manager;
 use uuid::Uuid;
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
+mod m18;
+mod v11;
+
 const LIBRARY_NAME: &str = "PretendsNoteLibrary";
+const CURRENT_SCHEMA_VERSION: i64 = 10;
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -43,6 +47,7 @@ struct DailyTask {
     task_date: String,
     title: String,
     completed: bool,
+    pomodoro_count: i64,
     created_at: i64,
     updated_at: i64,
 }
@@ -152,6 +157,7 @@ struct PageBackgrounds {
     galgame: Option<String>,
     bookshelf: Option<String>,
     music: Option<String>,
+    bookmarks: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -185,21 +191,47 @@ struct SceneAppearance {
     mask_color: String,
     mask_strength: f64,
     fit: String,
+    #[serde(default = "default_scene_focus")]
+    focus_x: f64,
+    #[serde(default = "default_scene_focus")]
+    focus_y: f64,
+    #[serde(default = "default_scene_zoom")]
+    zoom: f64,
+}
+
+fn default_scene_focus() -> f64 {
+    50.0
+}
+
+fn default_scene_zoom() -> f64 {
+    1.0
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct AppearanceScenes {
     home: SceneAppearance,
+    #[serde(default = "default_welcome_scene")]
+    welcome: SceneAppearance,
     check_in: SceneAppearance,
     galgame: SceneAppearance,
     bookshelf: SceneAppearance,
     #[serde(default = "default_music_scene")]
     music: SceneAppearance,
+    #[serde(default = "default_bookmarks_scene")]
+    bookmarks: SceneAppearance,
+}
+
+fn default_welcome_scene() -> SceneAppearance {
+    scene_appearance(100.0, 98.0, "#FFF9FC", 12.0)
 }
 
 fn default_music_scene() -> SceneAppearance {
     scene_appearance(72.0, 90.0, "#30273A", 42.0)
+}
+
+fn default_bookmarks_scene() -> SceneAppearance {
+    scene_appearance(72.0, 92.0, "#F7F1F6", 48.0)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -217,6 +249,40 @@ struct ReaderSettings {
     line_height: f64,
     content_width: f64,
     paper_tone: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[serde(default)]
+struct AssistantSettings {
+    enabled: bool,
+    side: String,
+    mode: String,
+    size: String,
+    eye_tracking: bool,
+    eye_tracking_strength: f64,
+    head_tracking_strength: f64,
+    tracking_smoothing: String,
+    click_dialog: bool,
+    launch_dialog: bool,
+    page_dialog: bool,
+    auto_collapse_in_focus: bool,
+    bubble_duration: f64,
+    collapsed: bool,
+    position_x: Option<f64>,
+    position_y: Option<f64>,
+    placement: String,
+    remember_sleep: bool,
+    launch_lines: Vec<String>,
+    touch_lines: Vec<String>,
+    galgame_lines: Vec<String>,
+    wake_lines: Vec<String>,
+}
+
+impl Default for AssistantSettings {
+    fn default() -> Self {
+        default_assistant_settings()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -246,6 +312,9 @@ fn scene_appearance(
         mask_color: mask_color.to_string(),
         mask_strength,
         fit: "cover".to_string(),
+        focus_x: default_scene_focus(),
+        focus_y: default_scene_focus(),
+        zoom: default_scene_zoom(),
     }
 }
 
@@ -255,10 +324,12 @@ fn default_appearance_settings() -> AppearanceSettings {
         density: "comfortable".to_string(),
         scenes: AppearanceScenes {
             home: scene_appearance(72.0, 95.0, "#F8F5F8", 58.0),
+            welcome: default_welcome_scene(),
             check_in: scene_appearance(88.0, 90.0, "#3D3044", 20.0),
             galgame: scene_appearance(65.0, 85.0, "#F8F5F8", 72.0),
             bookshelf: scene_appearance(72.0, 92.0, "#F7F1F6", 55.0),
             music: default_music_scene(),
+            bookmarks: default_bookmarks_scene(),
         },
     }
 }
@@ -269,6 +340,38 @@ fn default_reader_settings() -> ReaderSettings {
         line_height: 1.9,
         content_width: 780.0,
         paper_tone: "white".to_string(),
+    }
+}
+
+fn default_assistant_settings() -> AssistantSettings {
+    AssistantSettings {
+        enabled: true,
+        side: "left".to_string(),
+        mode: "draggable".to_string(),
+        size: "medium".to_string(),
+        eye_tracking: true,
+        eye_tracking_strength: 70.0,
+        head_tracking_strength: 45.0,
+        tracking_smoothing: "soft".to_string(),
+        click_dialog: true,
+        launch_dialog: true,
+        page_dialog: true,
+        auto_collapse_in_focus: true,
+        bubble_duration: 4500.0,
+        collapsed: false,
+        position_x: None,
+        position_y: None,
+        placement: "docked".to_string(),
+        remember_sleep: false,
+        launch_lines: vec![
+            "Ciallo～ (∠・ω< )⌒★".into(),
+            "哼，我只是刚好路过而已！".into(),
+            "早、早上好……".into(),
+            "嘟嘟噜♪".into(),
+        ],
+        touch_lines: vec!["Ciallo～ (∠・ω< )⌒★".into(), "HENTAI!".into(), "喵呼呼~".into(), "uu（呜…）".into()],
+        galgame_lines: vec!["Ciallo～ (∠・ω< )⌒★".into()],
+        wake_lines: vec!["休息够了，该陪你一会儿了。".into(), "唔……我醒啦。".into(), "Ciallo～ (∠・ω< )⌒★".into()],
     }
 }
 
@@ -454,6 +557,9 @@ struct NoteSummary {
     cover_focus_y: f64,
     cover_zoom: f64,
     has_manual_cover: bool,
+    is_favorite: bool,
+    pinned_at: Option<i64>,
+    archived_at: Option<i64>,
     #[serde(skip_serializing)]
     manual_cover_relative_path: Option<String>,
 }
@@ -565,6 +671,7 @@ struct GalgameCharacter {
 struct GalgameScreenshot {
     id: String,
     path: String,
+    favorite: bool,
     #[serde(skip_serializing)]
     relative_path: String,
 }
@@ -635,6 +742,17 @@ struct StoredGalgameCharacter {
 struct StoredGalgameScreenshot {
     id: String,
     path: String,
+    #[serde(default)]
+    favorite: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FavoriteGalgameScreenshot {
+    id: String,
+    path: String,
+    favorite: bool,
+    galgame_id: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -749,6 +867,66 @@ fn open_database(library: &Path) -> Result<Connection, String> {
         .map_err(message)?;
     migrate(&connection)?;
     Ok(connection)
+}
+
+fn validate_existing_library_at(selected: &Path) -> Result<PathBuf, String> {
+    if !selected.is_dir() {
+        return Err("请选择一个存在的资料库文件夹".to_string());
+    }
+    let direct_database = database_path(selected);
+    let nested = selected.join(LIBRARY_NAME);
+    let candidate = if direct_database.is_file() {
+        selected.to_path_buf()
+    } else if database_path(&nested).is_file() {
+        nested
+    } else {
+        return Err(
+            "所选文件夹不是 Pretend's Note 资料库：缺少 database/pretend-note.db".to_string(),
+        );
+    };
+    let candidate = candidate.canonicalize().map_err(message)?;
+    for required in ["notes", "config"] {
+        if !candidate.join(required).is_dir() {
+            return Err(format!("资料库结构不完整：缺少 {required} 目录"));
+        }
+    }
+    let connection = Connection::open_with_flags(
+        database_path(&candidate),
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|error| format!("无法只读打开资料库数据库：{error}"))?;
+    let integrity = connection
+        .query_row("PRAGMA integrity_check", [], |row| row.get::<_, String>(0))
+        .map_err(|error| format!("资料库数据库完整性检查失败：{error}"))?;
+    if integrity != "ok" {
+        return Err(format!("资料库数据库完整性检查失败：{integrity}"));
+    }
+    let version = connection
+        .query_row(
+            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .map_err(|_| "资料库缺少有效的迁移版本记录".to_string())?;
+    if version <= 0 {
+        return Err("资料库迁移版本无效".to_string());
+    }
+    if version > CURRENT_SCHEMA_VERSION {
+        return Err(format!(
+            "该资料库来自更新版本（v{version}），当前软件仅支持到 v{CURRENT_SCHEMA_VERSION}"
+        ));
+    }
+    let has_notes_table = connection
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='notes')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+        .map_err(message)?;
+    if !has_notes_table {
+        return Err("资料库数据库缺少 notes 核心表".to_string());
+    }
+    Ok(candidate)
 }
 
 fn allow_library_assets(app: &tauri::AppHandle, library: &Path) -> Result<(), String> {
@@ -1029,7 +1207,8 @@ fn migrate(connection: &Connection) -> Result<(), String> {
                 title TEXT NOT NULL,
                 completed INTEGER NOT NULL DEFAULT 0,
                 created_at INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL
+                updated_at INTEGER NOT NULL,
+                pomodoro_count INTEGER NOT NULL DEFAULT 0
             );
             CREATE INDEX IF NOT EXISTS idx_daily_tasks_date_created
                 ON daily_tasks(task_date, created_at, id);",
@@ -1139,6 +1318,54 @@ fn migrate(connection: &Connection) -> Result<(), String> {
             [now_millis()?],
         )
         .map_err(message)?;
+    m18::migrate_v9(connection)?;
+    migrate_v10(connection)?;
+    Ok(())
+}
+
+fn migrate_v10(connection: &Connection) -> Result<(), String> {
+    let columns = {
+        let mut statement = connection
+            .prepare("PRAGMA table_info(daily_tasks)")
+            .map_err(message)?;
+        let result = statement
+            .query_map([], |row| row.get::<_, String>(1))
+            .map_err(message)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(message)?;
+        result
+    };
+    if !columns.iter().any(|column| column == "pomodoro_count") {
+        let database = connection
+            .path()
+            .map(PathBuf::from)
+            .ok_or_else(|| "无法确定数据库路径，不能创建迁移备份".to_string())?;
+        let library = database
+            .parent()
+            .and_then(Path::parent)
+            .ok_or_else(|| "无法确定资料库路径".to_string())?;
+        let backup_directory = library.join("backups");
+        fs::create_dir_all(&backup_directory).map_err(message)?;
+        let backup = backup_directory.join(format!(
+            "database-before-v10-{}.db",
+            now_millis()?
+        ));
+        connection
+            .execute("VACUUM INTO ?1", [backup.to_string_lossy().as_ref()])
+            .map_err(message)?;
+        connection
+            .execute(
+                "ALTER TABLE daily_tasks ADD COLUMN pomodoro_count INTEGER NOT NULL DEFAULT 0",
+                [],
+            )
+            .map_err(message)?;
+    }
+    connection
+        .execute(
+            "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (10, ?1)",
+            [now_millis()?],
+        )
+        .map_err(message)?;
     Ok(())
 }
 
@@ -1166,6 +1393,7 @@ fn initialize_library_at(base: &Path) -> Result<PathBuf, String> {
         "config",
         "music/tracks",
         "themes/music",
+        "bookmarks",
     ] {
         fs::create_dir_all(library.join(directory)).map_err(message)?;
     }
@@ -1354,6 +1582,7 @@ fn get_page_backgrounds_at(library: &Path) -> Result<PageBackgrounds, String> {
         galgame: resolve_page_background(library, path("galgame")),
         bookshelf: resolve_page_background(library, path("bookshelf")),
         music: resolve_page_background(library, path("music")),
+        bookmarks: resolve_page_background(library, path("bookmarks")),
     })
 }
 
@@ -1362,7 +1591,10 @@ fn set_page_background_at(
     kind: &str,
     source_path: Option<&Path>,
 ) -> Result<PageBackgrounds, String> {
-    if !matches!(kind, "home" | "checkIn" | "galgame" | "bookshelf" | "music") {
+    if !matches!(
+        kind,
+        "home" | "checkIn" | "galgame" | "bookshelf" | "music" | "bookmarks"
+    ) {
         return Err("未知的背景应用范围".to_string());
     }
     let mut settings = read_library_settings(library)?;
@@ -1603,7 +1835,7 @@ fn save_shortcut_settings_at(
     library: &Path,
     input: ShortcutSettings,
 ) -> Result<ShortcutSettings, String> {
-    const ACTIONS: [&str; 9] = [
+    const ACTIONS: [&str; 21] = [
         "newNote",
         "saveNote",
         "quickOpen",
@@ -1613,6 +1845,18 @@ fn save_shortcut_settings_at(
         "bold",
         "italic",
         "link",
+        "strikethrough",
+        "inlineCode",
+        "heading1",
+        "heading2",
+        "heading3",
+        "quote",
+        "bulletList",
+        "orderedList",
+        "taskList",
+        "codeBlock",
+        "horizontalRule",
+        "table",
     ];
     if input.bindings.len() != ACTIONS.len()
         || ACTIONS
@@ -1682,6 +1926,15 @@ fn validate_scene_appearance(scene: &SceneAppearance) -> Result<(), String> {
     if !matches!(scene.fit.as_str(), "cover" | "contain") {
         return Err(format!("未知背景填充方式：{}", scene.fit));
     }
+    if !scene.focus_x.is_finite() || !(0.0..=100.0).contains(&scene.focus_x) {
+        return Err("背景水平焦点必须在 0%～100% 之间".to_string());
+    }
+    if !scene.focus_y.is_finite() || !(0.0..=100.0).contains(&scene.focus_y) {
+        return Err("背景垂直焦点必须在 0%～100% 之间".to_string());
+    }
+    if !scene.zoom.is_finite() || !(1.0..=2.0).contains(&scene.zoom) {
+        return Err("背景缩放必须在 1～2 倍之间".to_string());
+    }
     Ok(())
 }
 
@@ -1708,10 +1961,12 @@ fn save_appearance_settings_at(
     }
     for scene in [
         &input.scenes.home,
+        &input.scenes.welcome,
         &input.scenes.check_in,
         &input.scenes.galgame,
         &input.scenes.bookshelf,
         &input.scenes.music,
+        &input.scenes.bookmarks,
     ] {
         validate_scene_appearance(scene)?;
     }
@@ -1769,6 +2024,83 @@ fn save_reader_settings_at(
         );
     write_library_settings(library, &settings)?;
     get_reader_settings_at(library)
+}
+
+fn validate_assistant_settings(input: &AssistantSettings) -> Result<(), String> {
+    if !matches!(input.side.as_str(), "left" | "right") {
+        return Err("看板娘位置只能是左侧或右侧".to_string());
+    }
+    if !matches!(input.mode.as_str(), "fixed" | "draggable") {
+        return Err("看板娘模式只能是固定或可拖动".to_string());
+    }
+    if !matches!(input.size.as_str(), "small" | "medium" | "large") {
+        return Err("看板娘尺寸无效".to_string());
+    }
+    if !matches!(input.tracking_smoothing.as_str(), "soft" | "standard" | "responsive") {
+        return Err("看板娘视线平滑模式无效".to_string());
+    }
+    if !matches!(input.placement.as_str(), "docked" | "free") {
+        return Err("看板娘停靠状态无效".to_string());
+    }
+    for (name, value) in [("眼球跟随强度", input.eye_tracking_strength), ("头部跟随强度", input.head_tracking_strength)] {
+        if !value.is_finite() || !(0.0..=100.0).contains(&value) {
+            return Err(format!("{name}必须在 0～100 之间"));
+        }
+    }
+    if !input.bubble_duration.is_finite() || !(2000.0..=10000.0).contains(&input.bubble_duration) {
+        return Err("对话显示时间必须在 2～10 秒之间".to_string());
+    }
+    for value in [input.position_x, input.position_y].into_iter().flatten() {
+        if !value.is_finite() || !(-2000.0..=10000.0).contains(&value) {
+            return Err("看板娘保存位置无效".to_string());
+        }
+    }
+    for (name, lines) in [("启动台词", &input.launch_lines), ("点击台词", &input.touch_lines), ("Galgame 台词", &input.galgame_lines), ("唤醒台词", &input.wake_lines)] {
+        if lines.len() > 30 || lines.iter().any(|line| line.trim().is_empty() || line.chars().count() > 120) {
+            return Err(format!("{name}每组最多 30 条，每条需为 1～120 个字符"));
+        }
+    }
+    Ok(())
+}
+
+fn get_assistant_settings_at(library: &Path) -> Result<AssistantSettings, String> {
+    let settings = read_library_settings(library)?;
+    let Some(value) = settings.get("assistant").cloned() else {
+        return Ok(default_assistant_settings());
+    };
+    let mut merged = serde_json::to_value(default_assistant_settings()).map_err(message)?;
+    let legacy_edge_position = value.get("placement").is_none()
+        && value.get("positionX").and_then(|item| item.as_f64()).is_some()
+        && value.get("positionY").and_then(|item| item.as_f64()).is_some()
+        && (value.get("positionX").and_then(|item| item.as_f64()).unwrap_or(99.0) <= 16.0
+            || value.get("side").and_then(|item| item.as_str()) == Some("right"));
+    if let (Some(defaults), Some(saved)) = (merged.as_object_mut(), value.as_object()) {
+        for (key, value) in saved { defaults.insert(key.clone(), value.clone()); }
+    }
+    if legacy_edge_position {
+        let object = merged.as_object_mut().ok_or_else(|| "看板娘设置格式无效".to_string())?;
+        object.insert("placement".into(), serde_json::json!("docked"));
+        object.insert("positionX".into(), serde_json::Value::Null);
+        object.insert("positionY".into(), serde_json::Value::Null);
+    }
+    serde_json::from_value(merged).map_err(message)
+}
+
+fn save_assistant_settings_at(
+    library: &Path,
+    input: AssistantSettings,
+) -> Result<AssistantSettings, String> {
+    validate_assistant_settings(&input)?;
+    let mut settings = read_library_settings(library)?;
+    settings
+        .as_object_mut()
+        .ok_or_else(|| "资料库设置文件格式无效".to_string())?
+        .insert(
+            "assistant".to_string(),
+            serde_json::to_value(&input).map_err(message)?,
+        );
+    write_library_settings(library, &settings)?;
+    get_assistant_settings_at(library)
 }
 
 fn reading_progress_path(library: &Path) -> PathBuf {
@@ -2067,6 +2399,9 @@ fn row_to_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<NoteSummary> {
         cover_zoom: row.get(12)?,
         has_manual_cover: manual_cover_relative_path.is_some(),
         manual_cover_relative_path,
+        is_favorite: row.get(13)?,
+        pinned_at: row.get(14)?,
+        archived_at: row.get(15)?,
     })
 }
 
@@ -2076,8 +2411,10 @@ fn list_notes_at(library: &Path) -> Result<Vec<NoteSummary>, String> {
     let mut statement = connection
         .prepare(
             "SELECT id, title, notebook, category, tags_json, excerpt, relative_path,
-                    created_at, updated_at, manual_cover_path, cover_focus_x, cover_focus_y, cover_zoom
-             FROM notes WHERE deleted_at IS NULL ORDER BY updated_at DESC",
+                    created_at, updated_at, manual_cover_path, cover_focus_x, cover_focus_y, cover_zoom,
+                    is_favorite, pinned_at, archived_at
+             FROM notes WHERE deleted_at IS NULL
+             ORDER BY archived_at IS NOT NULL, pinned_at IS NULL, pinned_at DESC, updated_at DESC",
         )
         .map_err(message)?;
     let rows = statement.query_map([], row_to_summary).map_err(message)?;
@@ -2125,6 +2462,9 @@ fn create_note_at(library: &Path, input: CreateNoteInput) -> Result<NoteDocument
         cover_zoom: 1.0,
         has_manual_cover: false,
         manual_cover_relative_path: None,
+        is_favorite: false,
+        pinned_at: None,
+        archived_at: None,
     };
     let connection = open_database(library)?;
     if let Err(error) = connection.execute(
@@ -2145,6 +2485,7 @@ fn create_note_at(library: &Path, input: CreateNoteInput) -> Result<NoteDocument
         let _ = fs::remove_dir_all(&note_directory);
         return Err(message(error));
     }
+    m18::index_note(&connection, &summary.id, &summary.title, &content)?;
     Ok(NoteDocument {
         asset_base_path: note_directory.join("assets").to_string_lossy().to_string(),
         summary,
@@ -2157,7 +2498,8 @@ fn get_note_at(library: &Path, id: &str) -> Result<NoteDocument, String> {
     let mut summary = connection
         .query_row(
             "SELECT id, title, notebook, category, tags_json, excerpt, relative_path,
-                    created_at, updated_at, manual_cover_path, cover_focus_x, cover_focus_y, cover_zoom
+                    created_at, updated_at, manual_cover_path, cover_focus_x, cover_focus_y, cover_zoom,
+                    is_favorite, pinned_at, archived_at
              FROM notes WHERE id = ?1 AND deleted_at IS NULL",
             [id],
             row_to_summary,
@@ -2234,6 +2576,7 @@ fn accept_external_note_at(library: &Path, id: &str) -> Result<ExternalNoteResul
         }
         let note = get_note_at(library, id)?;
         if note.content == snapshot.content {
+            m18::index_note(&connection, id, &note.summary.title, &snapshot.content)?;
             return Ok(ExternalNoteResult { note, snapshot });
         }
     }
@@ -2288,6 +2631,31 @@ fn attach_note_image_at(
             .to_string(),
         file_name,
     })
+}
+
+fn attach_note_clipboard_image_at(
+    library: &Path,
+    note_id: &str,
+    bytes: &[u8],
+    mime_type: &str,
+) -> Result<AttachmentResult, String> {
+    const MAX_CLIPBOARD_IMAGE_BYTES: usize = 25 * 1024 * 1024;
+    if bytes.is_empty() || bytes.len() > MAX_CLIPBOARD_IMAGE_BYTES {
+        return Err("剪贴板图片为空或超过 25 MB".to_string());
+    }
+    let extension = match mime_type.to_ascii_lowercase().as_str() {
+        "image/png" => "png",
+        "image/jpeg" => "jpg",
+        "image/webp" => "webp",
+        "image/gif" => "gif",
+        "image/bmp" => "bmp",
+        _ => return Err("剪贴板中不是受支持的图片格式".to_string()),
+    };
+    let temporary = std::env::temp_dir().join(format!("pretends-note-{}.{}", Uuid::new_v4(), extension));
+    fs::write(&temporary, bytes).map_err(message)?;
+    let result = attach_note_image_at(library, note_id, &temporary);
+    let _ = fs::remove_file(&temporary);
+    result
 }
 
 fn set_note_cover_at(
@@ -2369,6 +2737,12 @@ fn save_note_at(library: &Path, input: SaveNoteInput) -> Result<NoteDocument, St
             params![input.title, note_excerpt, timestamp, tags_json, input.id],
         )
         .map_err(message)?;
+    m18::index_note(
+        &connection,
+        &current.summary.id,
+        &input.title,
+        &input.content,
+    )?;
     get_note_at(library, &current.summary.id)
 }
 
@@ -2557,7 +2931,11 @@ fn restore_note_at(library: &Path, note_id: &str) -> Result<NoteDocument, String
         params![now_millis()?, note_id],
     );
     match changed {
-        Ok(1) => get_note_at(library, note_id),
+        Ok(1) => {
+            let note = get_note_at(library, note_id)?;
+            m18::index_note(&connection, note_id, &note.summary.title, &note.content)?;
+            Ok(note)
+        }
         Ok(_) => {
             let _ = fs::rename(&destination, &source);
             Err("笔记不在回收站中".to_string())
@@ -2819,6 +3197,7 @@ fn get_galgame_at(library: &Path, id: &str) -> Result<GalgameDocument, String> {
             .map(|path| GalgameScreenshot {
                 id: screenshot.id,
                 path,
+                favorite: screenshot.favorite,
                 relative_path: screenshot.path,
             })
         })
@@ -2835,6 +3214,44 @@ fn get_galgame_at(library: &Path, id: &str) -> Result<GalgameDocument, String> {
         characters,
         screenshots,
     })
+}
+
+fn list_favorite_galgame_screenshots_at(
+    library: &Path,
+) -> Result<Vec<FavoriteGalgameScreenshot>, String> {
+    let mut result = Vec::new();
+    for summary in list_galgames_at(library)? {
+        let document = get_galgame_at(library, &summary.id)?;
+        result.extend(document.screenshots.into_iter().filter(|item| item.favorite).map(|item| {
+            FavoriteGalgameScreenshot {
+                id: item.id,
+                path: item.path,
+                favorite: true,
+                galgame_id: summary.id.clone(),
+            }
+        }));
+    }
+    Ok(result)
+}
+
+fn set_galgame_screenshot_favorite_at(
+    library: &Path,
+    galgame_id: &str,
+    screenshot_id: &str,
+    favorite: bool,
+) -> Result<GalgameDocument, String> {
+    let document = get_galgame_at(library, galgame_id)?;
+    let record_path = library.join(&document.summary.relative_path);
+    let content = fs::read_to_string(&record_path).map_err(message)?;
+    let (mut front_matter, review) = split_galgame_record(&content)?;
+    let screenshot = front_matter
+        .screenshots
+        .iter_mut()
+        .find(|item| item.id == screenshot_id)
+        .ok_or_else(|| "游戏截图不存在".to_string())?;
+    screenshot.favorite = favorite;
+    atomic_write(&record_path, render_galgame_record(&front_matter, &review)?.as_bytes())?;
+    get_galgame_at(library, galgame_id)
 }
 
 fn normalize_date(value: Option<String>, label: &str) -> Result<Option<String>, String> {
@@ -3089,6 +3506,7 @@ fn save_galgame_at(library: &Path, input: SaveGalgameInput) -> Result<GalgameDoc
         screenshots.push(StoredGalgameScreenshot {
             id: screenshot.id.clone(),
             path: screenshot.relative_path.clone(),
+            favorite: screenshot.favorite,
         });
     }
     for source in input.new_screenshot_source_paths {
@@ -3102,6 +3520,7 @@ fn save_galgame_at(library: &Path, input: SaveGalgameInput) -> Result<GalgameDoc
         screenshots.push(StoredGalgameScreenshot {
             id: screenshot_id,
             path: format!("screenshots/{file_name}"),
+            favorite: false,
         });
     }
     let front_matter = GalgameFrontMatter {
@@ -3257,7 +3676,7 @@ fn get_daily_tasks_at(library: &Path, date: &str) -> Result<Vec<DailyTask>, Stri
     let connection = open_database(library)?;
     let mut statement = connection
         .prepare(
-            "SELECT id, task_date, title, completed, created_at, updated_at
+            "SELECT id, task_date, title, completed, pomodoro_count, created_at, updated_at
              FROM daily_tasks WHERE task_date = ?1 ORDER BY created_at, id",
         )
         .map_err(message)?;
@@ -3268,8 +3687,9 @@ fn get_daily_tasks_at(library: &Path, date: &str) -> Result<Vec<DailyTask>, Stri
                 task_date: row.get(1)?,
                 title: row.get(2)?,
                 completed: row.get(3)?,
-                created_at: row.get(4)?,
-                updated_at: row.get(5)?,
+                pomodoro_count: row.get(4)?,
+                created_at: row.get(5)?,
+                updated_at: row.get(6)?,
             })
         })
         .map_err(message)?;
@@ -3322,6 +3742,34 @@ fn update_daily_task_at(
             params![title, completed, now_millis()?, id],
         )
         .map_err(message)?;
+    drop(connection);
+    get_daily_tasks_at(library, &date)
+}
+
+fn increment_daily_task_pomodoro_at(
+    library: &Path,
+    id: &str,
+) -> Result<Vec<DailyTask>, String> {
+    Uuid::parse_str(id).map_err(|_| "任务标识无效".to_string())?;
+    let connection = open_database(library)?;
+    let date: String = connection
+        .query_row(
+            "SELECT task_date FROM daily_tasks WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        )
+        .map_err(message)?;
+    let changed = connection
+        .execute(
+            "UPDATE daily_tasks
+             SET pomodoro_count = pomodoro_count + 1, updated_at = ?1
+             WHERE id = ?2",
+            params![now_millis()?, id],
+        )
+        .map_err(message)?;
+    if changed != 1 {
+        return Err("没有找到要记录番茄钟的任务".to_string());
+    }
     drop(connection);
     get_daily_tasks_at(library, &date)
 }
@@ -3424,7 +3872,7 @@ fn organization_index_at(library: &Path) -> Result<OrganizationIndex, String> {
     let mut statement = connection
         .prepare(
             "SELECT notebook, category, updated_at FROM notes
-             WHERE deleted_at IS NULL ORDER BY notebook, category",
+             WHERE deleted_at IS NULL AND archived_at IS NULL ORDER BY notebook, category",
         )
         .map_err(message)?;
     let rows = statement
@@ -3741,10 +4189,13 @@ fn delete_empty_directory_at(
             return Err(format!("{label}不是空的，请先移动其中内容"));
         }
     } else {
+        let mut removable_files = Vec::new();
+        let mut empty_categories = Vec::new();
         for entry in fs::read_dir(&target).map_err(message)? {
             let entry = entry.map_err(message)?;
             let name = entry.file_name().to_string_lossy().to_string();
-            let is_known_cover = entry.file_type().map_err(message)?.is_file()
+            let file_type = entry.file_type().map_err(message)?;
+            let is_known_cover = file_type.is_file()
                 && name.starts_with("cover-")
                 && matches!(
                     entry
@@ -3755,13 +4206,26 @@ fn delete_empty_directory_at(
                         .as_deref(),
                     Some("png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp")
                 );
-            if name != "notebook.json" && !is_known_cover {
+            if file_type.is_dir() {
+                if fs::read_dir(entry.path())
+                    .map_err(message)?
+                    .next()
+                    .is_some()
+                {
+                    return Err("笔记本中仍有非空分类，请先移动其中内容".to_string());
+                }
+                empty_categories.push(entry.path());
+            } else if file_type.is_file() && (name == "notebook.json" || is_known_cover) {
+                removable_files.push(entry.path());
+            } else {
                 return Err("笔记本中仍有分类、笔记或未知文件，请先移动其中内容".to_string());
             }
         }
-        for entry in fs::read_dir(&target).map_err(message)? {
-            let path = entry.map_err(message)?.path();
+        for path in removable_files {
             fs::remove_file(path).map_err(message)?;
+        }
+        for path in empty_categories {
+            fs::remove_dir(path).map_err(message)?;
         }
     }
     fs::remove_dir(&target).map_err(message)?;
@@ -4235,7 +4699,14 @@ fn collect_backup_files(
 fn collect_backup_payload(library: &Path, include_music: bool) -> Result<BackupPayload, String> {
     let mut files = Vec::<(PathBuf, String)>::new();
     let mut area_counts = BTreeMap::<String, usize>::new();
-    for area in ["notes", "galgames", "templates", "themes", "config"] {
+    for area in [
+        "notes",
+        "galgames",
+        "templates",
+        "themes",
+        "config",
+        "bookmarks",
+    ] {
         let directory = library.join(area);
         let before = files.len();
         if directory.is_dir() {
@@ -4247,6 +4718,14 @@ fn collect_backup_payload(library: &Path, include_music: bool) -> Result<BackupP
     let before_trash = files.len();
     if trash_notes.is_dir() {
         collect_backup_files(library, &trash_notes, &mut files)?;
+    }
+    let trash_galgames = library.join("trash").join("galgames");
+    if trash_galgames.is_dir() {
+        collect_backup_files(library, &trash_galgames, &mut files)?;
+    }
+    let trash_resources = library.join("trash").join("resources");
+    if trash_resources.is_dir() {
+        collect_backup_files(library, &trash_resources, &mut files)?;
     }
     if include_music {
         let trash_music = library.join("trash").join("music");
@@ -4436,6 +4915,7 @@ fn checked_backup_entry_path(name: &str) -> Result<PathBuf, String> {
                 | "trash"
                 | "database"
                 | "music"
+                | "bookmarks"
         )
     {
         return Err(format!("备份包含未知顶层区域：{first}"));
@@ -5689,6 +6169,23 @@ fn initialize_library(app: tauri::AppHandle, base_path: String) -> Result<AppSta
 }
 
 #[tauri::command]
+fn switch_library(app: tauri::AppHandle, selected_path: String) -> Result<AppState, String> {
+    let library = validate_existing_library_at(Path::new(&selected_path))?;
+    allow_library_assets(&app, &library)?;
+    let library_string = library.to_string_lossy().to_string();
+    write_app_settings(
+        &app,
+        &AppSettings {
+            library_path: Some(library_string.clone()),
+        },
+    )?;
+    Ok(AppState {
+        initialized: true,
+        library_path: Some(library_string),
+    })
+}
+
+#[tauri::command]
 fn list_notes(app: tauri::AppHandle) -> Result<Vec<NoteSummary>, String> {
     list_notes_at(&library_path(&app)?)
 }
@@ -5735,6 +6232,16 @@ fn attach_note_image(
     source_path: String,
 ) -> Result<AttachmentResult, String> {
     attach_note_image_at(&library_path(&app)?, &note_id, Path::new(&source_path))
+}
+
+#[tauri::command]
+fn attach_note_clipboard_image(
+    app: tauri::AppHandle,
+    note_id: String,
+    bytes: Vec<u8>,
+    mime_type: String,
+) -> Result<AttachmentResult, String> {
+    attach_note_clipboard_image_at(&library_path(&app)?, &note_id, &bytes, &mime_type)
 }
 
 #[tauri::command]
@@ -5884,6 +6391,19 @@ fn save_reader_settings(
     input: ReaderSettings,
 ) -> Result<ReaderSettings, String> {
     save_reader_settings_at(&library_path(&app)?, input)
+}
+
+#[tauri::command]
+fn get_assistant_settings(app: tauri::AppHandle) -> Result<AssistantSettings, String> {
+    get_assistant_settings_at(&library_path(&app)?)
+}
+
+#[tauri::command]
+fn save_assistant_settings(
+    app: tauri::AppHandle,
+    input: AssistantSettings,
+) -> Result<AssistantSettings, String> {
+    save_assistant_settings_at(&library_path(&app)?, input)
 }
 
 #[tauri::command]
@@ -6084,6 +6604,28 @@ fn save_galgame(app: tauri::AppHandle, input: SaveGalgameInput) -> Result<Galgam
 }
 
 #[tauri::command]
+fn list_favorite_galgame_screenshots(
+    app: tauri::AppHandle,
+) -> Result<Vec<FavoriteGalgameScreenshot>, String> {
+    list_favorite_galgame_screenshots_at(&library_path(&app)?)
+}
+
+#[tauri::command]
+fn set_galgame_screenshot_favorite(
+    app: tauri::AppHandle,
+    galgame_id: String,
+    screenshot_id: String,
+    favorite: bool,
+) -> Result<GalgameDocument, String> {
+    set_galgame_screenshot_favorite_at(
+        &library_path(&app)?,
+        &galgame_id,
+        &screenshot_id,
+        favorite,
+    )
+}
+
+#[tauri::command]
 fn preview_local_image(source_path: String) -> Result<String, String> {
     local_image_preview_at(Path::new(&source_path))
 }
@@ -6124,6 +6666,14 @@ fn update_daily_task(
     completed: bool,
 ) -> Result<Vec<DailyTask>, String> {
     update_daily_task_at(&library_path(&app)?, &id, &title, completed)
+}
+
+#[tauri::command]
+fn increment_daily_task_pomodoro(
+    app: tauri::AppHandle,
+    id: String,
+) -> Result<Vec<DailyTask>, String> {
+    increment_daily_task_pomodoro_at(&library_path(&app)?, &id)
 }
 
 #[tauri::command]
@@ -6368,6 +6918,40 @@ mod tests {
     }
 
     #[test]
+    fn saves_clipboard_image_bytes_as_note_attachment() {
+        let root = tempfile::tempdir().unwrap();
+        let library = initialize_library_at(root.path()).unwrap();
+        let note = create_note_at(
+            &library,
+            CreateNoteInput {
+                title: None,
+                notebook: None,
+                category: None,
+                content: None,
+            },
+        )
+        .unwrap();
+        let png = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0];
+        let attachment = attach_note_clipboard_image_at(
+            &library,
+            &note.summary.id,
+            &png,
+            "image/png",
+        )
+        .unwrap();
+        assert!(attachment.markdown_path.starts_with("assets/pretends-note-"));
+        assert!(Path::new(&attachment.absolute_path).is_file());
+        assert_eq!(fs::read(&attachment.absolute_path).unwrap(), png);
+        assert!(attach_note_clipboard_image_at(
+            &library,
+            &note.summary.id,
+            &png,
+            "image/svg+xml",
+        )
+        .is_err());
+    }
+
+    #[test]
     fn creates_and_updates_portable_galgame_record() {
         let root = tempfile::tempdir().unwrap();
         let library = initialize_library_at(root.path()).unwrap();
@@ -6421,6 +7005,19 @@ mod tests {
         assert_eq!(created.characters[0].avatar_focus_x, 35.0);
         assert_eq!(created.characters[0].avatar_zoom, 1.7);
         assert_eq!(created.screenshots.len(), 1);
+        assert!(!created.screenshots[0].favorite);
+        let favorite = set_galgame_screenshot_favorite_at(
+            &library,
+            &created.summary.id,
+            &created.screenshots[0].id,
+            true,
+        )
+        .unwrap();
+        assert!(favorite.screenshots[0].favorite);
+        let featured = list_favorite_galgame_screenshots_at(&library).unwrap();
+        assert_eq!(featured.len(), 1);
+        assert_eq!(featured[0].galgame_id, created.summary.id);
+        assert!(list_favorite_galgame_screenshots_at(&library).unwrap()[0].favorite);
         assert!(created.characters[0]
             .avatar_path
             .as_ref()
@@ -6695,9 +7292,15 @@ mod tests {
         assert_eq!(tasks.len(), 1);
         assert_eq!(tasks[0].title, "复习 Java 并发");
         assert!(!tasks[0].completed);
+        assert_eq!(tasks[0].pomodoro_count, 0);
+        let focused = increment_daily_task_pomodoro_at(&library, &tasks[0].id).unwrap();
+        assert_eq!(focused[0].pomodoro_count, 1);
+        let focused = increment_daily_task_pomodoro_at(&library, &tasks[0].id).unwrap();
+        assert_eq!(focused[0].pomodoro_count, 2);
         let updated = update_daily_task_at(&library, &tasks[0].id, "整理面试题", true).unwrap();
         assert_eq!(updated[0].title, "整理面试题");
         assert!(updated[0].completed);
+        assert_eq!(updated[0].pomodoro_count, 2);
         assert!(create_daily_task_at(&library, "2026-02-29", "无效日期").is_err());
         assert!(create_daily_task_at(&library, "2026-08-09", "   ").is_err());
         assert!(create_daily_task_at(&library, "2026-08-09", &"长".repeat(121)).is_err());
@@ -6706,6 +7309,37 @@ mod tests {
             .is_empty());
         let cleared = delete_daily_task_at(&library, &tasks[0].id).unwrap();
         assert!(cleared.is_empty());
+    }
+
+    #[test]
+    fn backs_up_and_migrates_daily_task_pomodoro_count() {
+        let root = tempfile::tempdir().unwrap();
+        let library = initialize_library_at(root.path()).unwrap();
+        let connection = open_database(&library).unwrap();
+        connection
+            .execute("ALTER TABLE daily_tasks DROP COLUMN pomodoro_count", [])
+            .unwrap();
+        connection
+            .execute("DELETE FROM schema_migrations WHERE version = 10", [])
+            .unwrap();
+        migrate_v10(&connection).unwrap();
+        let columns = connection
+            .prepare("PRAGMA table_info(daily_tasks)")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(1))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert!(columns.iter().any(|column| column == "pomodoro_count"));
+        assert!(library
+            .join("backups")
+            .read_dir()
+            .unwrap()
+            .any(|entry| entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with("database-before-v10-")));
     }
 
     #[test]
@@ -6867,6 +7501,18 @@ mod tests {
             ("bold".into(), "Ctrl+B".into()),
             ("italic".into(), "Ctrl+I".into()),
             ("link".into(), "Ctrl+K".into()),
+            ("strikethrough".into(), "Ctrl+Shift+X".into()),
+            ("inlineCode".into(), "Ctrl+Alt+C".into()),
+            ("heading1".into(), "Ctrl+Alt+1".into()),
+            ("heading2".into(), "Ctrl+Alt+2".into()),
+            ("heading3".into(), "Ctrl+Alt+3".into()),
+            ("quote".into(), "Ctrl+Shift+.".into()),
+            ("bulletList".into(), "Ctrl+Shift+8".into()),
+            ("orderedList".into(), "Ctrl+Shift+7".into()),
+            ("taskList".into(), "Ctrl+Alt+L".into()),
+            ("codeBlock".into(), "Ctrl+Shift+C".into()),
+            ("horizontalRule".into(), "Ctrl+Alt+H".into()),
+            ("table".into(), "Ctrl+Alt+T".into()),
         ]);
         let saved = save_shortcut_settings_at(
             &library,
@@ -7003,9 +7649,8 @@ mod tests {
 
         create_notebook_at(&library, "空书架").unwrap();
         create_category_at(&library, "空书架", "待读").unwrap();
-        assert!(delete_empty_directory_at(&library, "空书架", None).is_err());
-        delete_empty_directory_at(&library, "空书架", Some("待读")).unwrap();
         delete_empty_directory_at(&library, "空书架", None).unwrap();
+        assert!(!library.join("notes").join("空书架").exists());
         assert!(organization_name("CON", "笔记本").is_err());
         assert!(rename_notebook_at(&library, "技术书架", "技术:书架").is_err());
     }
@@ -7246,6 +7891,9 @@ mod tests {
         input.density = "compact".into();
         input.scenes.home.blur = 8.0;
         input.scenes.home.fit = "contain".into();
+        input.scenes.home.focus_x = 28.0;
+        input.scenes.home.focus_y = 64.0;
+        input.scenes.home.zoom = 1.45;
         let saved = save_appearance_settings_at(&library, input.clone()).unwrap();
         assert_eq!(saved, input);
 
@@ -7253,6 +7901,8 @@ mod tests {
         assert_eq!(settings["nickname"], "Pretend");
         assert_eq!(settings["appearance"]["accentColor"], "#6FAFC6");
         assert_eq!(settings["appearance"]["scenes"]["home"]["blur"], 8.0);
+        assert_eq!(settings["appearance"]["scenes"]["home"]["focusX"], 28.0);
+        assert_eq!(settings["appearance"]["scenes"]["home"]["zoom"], 1.45);
     }
 
     #[test]
@@ -7265,7 +7915,23 @@ mod tests {
         let mut invalid = valid.clone();
         invalid.scenes.galgame.opacity = 101.0;
         assert!(save_appearance_settings_at(&library, invalid).is_err());
+        let mut invalid_crop = valid.clone();
+        invalid_crop.scenes.galgame.zoom = 2.1;
+        assert!(save_appearance_settings_at(&library, invalid_crop).is_err());
         assert_eq!(get_appearance_settings_at(&library).unwrap(), valid);
+    }
+
+    #[test]
+    fn reads_legacy_scene_appearance_with_default_crop() {
+        let mut value = serde_json::to_value(default_appearance_settings()).unwrap();
+        let home = value["scenes"]["home"].as_object_mut().unwrap();
+        home.remove("focusX");
+        home.remove("focusY");
+        home.remove("zoom");
+        let parsed: AppearanceSettings = serde_json::from_value(value).unwrap();
+        assert_eq!(parsed.scenes.home.focus_x, 50.0);
+        assert_eq!(parsed.scenes.home.focus_y, 50.0);
+        assert_eq!(parsed.scenes.home.zoom, 1.0);
     }
 
     #[test]
@@ -7298,6 +7964,76 @@ mod tests {
         invalid.content_width = 1200.0;
         assert!(save_reader_settings_at(&library, invalid).is_err());
         assert_eq!(get_reader_settings_at(&library).unwrap(), valid);
+    }
+
+    #[test]
+    fn saves_and_validates_assistant_settings_without_overwriting_other_preferences() {
+        let root = tempfile::tempdir().unwrap();
+        let library = initialize_library_at(root.path()).unwrap();
+        let appearance = default_appearance_settings();
+        save_appearance_settings_at(&library, appearance.clone()).unwrap();
+
+        let mut input = default_assistant_settings();
+        input.side = "left".into();
+        input.mode = "draggable".into();
+        input.size = "large".into();
+        input.bubble_duration = 6200.0;
+        input.position_x = Some(12.0);
+        input.position_y = Some(180.0);
+        assert_eq!(save_assistant_settings_at(&library, input.clone()).unwrap(), input);
+        assert_eq!(get_appearance_settings_at(&library).unwrap(), appearance);
+
+        let mut invalid = input.clone();
+        invalid.bubble_duration = 900.0;
+        assert!(save_assistant_settings_at(&library, invalid).is_err());
+        assert_eq!(get_assistant_settings_at(&library).unwrap(), input);
+    }
+
+    #[test]
+    fn migrates_legacy_assistant_settings_with_new_mascot_defaults() {
+        let root = tempfile::tempdir().unwrap();
+        let library = initialize_library_at(root.path()).unwrap();
+        let mut settings = read_library_settings(&library).unwrap();
+        settings.as_object_mut().unwrap().insert("assistant".into(), serde_json::json!({
+            "enabled": true,
+            "side": "right",
+            "mode": "draggable",
+            "size": "small",
+            "eyeTracking": true,
+            "clickDialog": true,
+            "launchDialog": true,
+            "pageDialog": true,
+            "autoCollapseInFocus": true,
+            "bubbleDuration": 4500.0,
+            "collapsed": false,
+            "positionX": null,
+            "positionY": null
+        }));
+        write_library_settings(&library, &settings).unwrap();
+        let migrated = get_assistant_settings_at(&library).unwrap();
+        assert_eq!(migrated.side, "right");
+        assert_eq!(migrated.size, "small");
+        assert_eq!(migrated.placement, "docked");
+        assert_eq!(migrated.eye_tracking_strength, 70.0);
+        assert!(!migrated.wake_lines.is_empty());
+    }
+
+    #[test]
+    fn migrates_legacy_edge_coordinates_to_bottom_dock() {
+        let root = tempfile::tempdir().unwrap();
+        let library = initialize_library_at(root.path()).unwrap();
+        let mut settings = read_library_settings(&library).unwrap();
+        let mut old = serde_json::to_value(default_assistant_settings()).unwrap();
+        let object = old.as_object_mut().unwrap();
+        object.remove("placement");
+        object.insert("positionX".into(), serde_json::json!(0.0));
+        object.insert("positionY".into(), serde_json::json!(471.0));
+        settings.as_object_mut().unwrap().insert("assistant".into(), old);
+        write_library_settings(&library, &settings).unwrap();
+        let migrated = get_assistant_settings_at(&library).unwrap();
+        assert_eq!(migrated.placement, "docked");
+        assert_eq!(migrated.position_x, None);
+        assert_eq!(migrated.position_y, None);
     }
 
     #[test]
@@ -7556,12 +8292,61 @@ mod tests {
         assert_eq!(saved.disc_focus_x, 24.0);
         assert!(clear_music_disc_at(&library).unwrap().disc_path.is_none());
     }
+
+    #[test]
+    fn validates_existing_library_without_initializing_regular_folders() {
+        let root = tempfile::tempdir().unwrap();
+        let library = initialize_library_at(root.path()).unwrap();
+        assert_eq!(
+            validate_existing_library_at(&library).unwrap(),
+            library.canonicalize().unwrap()
+        );
+        assert_eq!(
+            validate_existing_library_at(root.path()).unwrap(),
+            library.canonicalize().unwrap()
+        );
+
+        let regular = root.path().join("普通文件夹");
+        fs::create_dir(&regular).unwrap();
+        let before = fs::read_dir(&regular).unwrap().count();
+        assert!(validate_existing_library_at(&regular)
+            .unwrap_err()
+            .contains("缺少 database/pretend-note.db"));
+        assert_eq!(fs::read_dir(&regular).unwrap().count(), before);
+    }
+
+    #[test]
+    fn rejects_corrupt_or_newer_existing_libraries() {
+        let corrupt_root = tempfile::tempdir().unwrap();
+        let corrupt = corrupt_root.path().join(LIBRARY_NAME);
+        fs::create_dir_all(corrupt.join("database")).unwrap();
+        fs::create_dir_all(corrupt.join("notes")).unwrap();
+        fs::create_dir_all(corrupt.join("config")).unwrap();
+        fs::write(database_path(&corrupt), b"not a sqlite database").unwrap();
+        assert!(validate_existing_library_at(&corrupt)
+            .unwrap_err()
+            .contains("资料库数据库完整性检查失败"));
+
+        let newer_root = tempfile::tempdir().unwrap();
+        let newer = initialize_library_at(newer_root.path()).unwrap();
+        open_database(&newer)
+            .unwrap()
+            .execute(
+                "INSERT INTO schema_migrations(version, applied_at) VALUES(99, 0)",
+                [],
+            )
+            .unwrap();
+        assert!(validate_existing_library_at(&newer)
+            .unwrap_err()
+            .contains("来自更新版本"));
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -7575,6 +8360,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_app_state,
             initialize_library,
+            switch_library,
             list_notes,
             create_note,
             get_note,
@@ -7583,6 +8369,7 @@ pub fn run() {
             save_note,
             move_note_location,
             attach_note_image,
+            attach_note_clipboard_image,
             set_note_cover,
             update_note_cover_crop,
             clear_note_cover,
@@ -7603,6 +8390,8 @@ pub fn run() {
             save_appearance_settings,
             get_reader_settings,
             save_reader_settings,
+            get_assistant_settings,
+            save_assistant_settings,
             get_reading_progress,
             save_reading_progress,
             list_templates,
@@ -7633,12 +8422,15 @@ pub fn run() {
             list_galgames,
             get_galgame,
             save_galgame,
+            list_favorite_galgame_screenshots,
+            set_galgame_screenshot_favorite,
             preview_local_image,
             get_check_ins,
             set_check_in,
             get_daily_tasks,
             create_daily_task,
             update_daily_task,
+            increment_daily_task_pomodoro,
             delete_daily_task,
             get_organization,
             create_notebook,
@@ -7649,7 +8441,27 @@ pub fn run() {
             delete_empty_category,
             set_notebook_cover,
             update_notebook_cover_crop,
-            clear_notebook_cover
+            clear_notebook_cover,
+            m18::search_notes,
+            m18::set_note_state,
+            m18::list_bookmarks,
+            m18::save_bookmark,
+            m18::mark_bookmark_opened,
+            m18::delete_bookmark
+            ,v11::get_auto_backup_settings
+            ,v11::save_auto_backup_settings
+            ,v11::run_auto_backup_if_due
+            ,v11::run_auto_backup_now
+            ,v11::inspect_library_health
+            ,v11::scan_unused_resources
+            ,v11::quarantine_unused_resources
+            ,v11::list_quarantined_resources
+            ,v11::preview_managed_resource
+            ,v11::permanently_delete_quarantined_resources
+            ,v11::move_galgame_to_trash
+            ,v11::list_trashed_galgames
+            ,v11::restore_galgame
+            ,v11::permanently_delete_galgame
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

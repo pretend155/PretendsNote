@@ -307,9 +307,7 @@ export function NotebooksPage() {
                       编辑笔记本
                     </button>
                     <button
-                      disabled={
-                        notebook.noteCount > 0 || notebook.categories.length > 0
-                      }
+                      disabled={notebook.noteCount > 0}
                       onClick={() =>
                         openNameDialog({ kind: "delete", notebook })
                       }

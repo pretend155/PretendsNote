@@ -14,7 +14,9 @@ page.on('pageerror', error => consoleErrors.push(error.message))
 const checks = [
   { name: 'home', hash: '#/', selector: '.welcome-panel', inspect: () => page.locator('.note-card').count() },
   { name: 'notes', hash: '#/notes', selector: '.filter-panel', inspect: () => page.locator('.note-card').count() },
+  { name: 'notes-timeline', hash: '#/notes', selector: '.filter-panel', action: async () => { await page.getByRole('button', { name: '时间归档' }).click() }, inspect: () => page.locator('.note-timeline-entry').count() },
   { name: 'notebooks', hash: '#/notebooks', selector: '.bookshelf-page', inspect: () => page.locator('.notebook-book').count() },
+  { name: 'bookmarks', hash: '#/bookmarks', selector: '.bookmarks-page', inspect: () => page.locator('.bookmark-ticket').count() },
   { name: 'notebook-directory', hash: `#/notebooks/${encodeURIComponent('学习笔记')}`, selector: '.notebook-directory-page', inspect: () => page.locator('.directory-groups article').count() },
   { name: 'note-reader', hash: '#/note/preview-java', selector: '.note-reader-page', inspect: () => page.locator('.reader-paper').count() },
   { name: 'templates', hash: '#/templates', selector: '.templates-page', inspect: () => page.locator('.template-preview').count() },

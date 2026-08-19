@@ -1,7 +1,8 @@
-import { Suspense, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   BookHeart,
+  Bookmark,
   CalendarCheck,
   ChevronDown,
   ChevronLeft,
@@ -22,18 +23,28 @@ import {
   Minus,
   Settings,
   Trash2,
+  Undo2,
   X,
 } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { usePreferences } from "../preferences";
 import { CommandCenter } from "./CommandCenter";
+import { RouteErrorBoundary } from "./RouteErrorBoundary";
 import { themeVariables } from "../appearance";
 import { useMusicPlayer } from "../musicPlayer";
+import { StudyAssistant } from "./StudyAssistant";
+import { useLibrary } from "../library";
+import {
+  parseNoteRoute,
+  shouldDismissNoteRecall,
+  shouldOfferNoteRecall,
+} from "../noteRecall";
 
 const navItems = [
   { label: "首页", icon: Home, to: "/" },
   { label: "全部笔记", icon: FileText, to: "/notes" },
   { label: "笔记本", icon: Library, to: "/notebooks" },
+  { label: "网址收藏", icon: Bookmark, to: "/bookmarks" },
   { label: "Galgame", icon: Gamepad2, to: "/galgames" },
   { label: "学习打卡", icon: CalendarCheck, to: "/check-in" },
   { label: "音乐室", icon: Music2, to: "/music" },
@@ -42,6 +53,7 @@ const titles: Record<string, string> = {
   "/": "首页",
   "/notes": "全部笔记",
   "/notebooks": "笔记本",
+  "/bookmarks": "网址收藏",
   "/note": "阅读笔记",
   "/editor": "Markdown 编辑器",
   "/templates": "模板管理",
@@ -67,12 +79,20 @@ function TitleBar() {
     typeof window !== "undefined" && "__TAURI_INTERNALS__" in window
       ? getCurrentWindow()
       : null;
+  const startWindowDrag = (event: ReactMouseEvent<HTMLElement>) => {
+    if (event.button !== 0 || (event.target as HTMLElement).closest(".window-controls")) return;
+    void desktopWindow?.startDragging();
+  };
+  const toggleWindowMaximize = (event: ReactMouseEvent<HTMLElement>) => {
+    if ((event.target as HTMLElement).closest(".window-controls")) return;
+    void desktopWindow?.toggleMaximize();
+  };
   return (
-    <header className="titlebar" data-tauri-drag-region>
-      <div className="titlebar-brand" data-tauri-drag-region>
+    <header className="titlebar" onMouseDown={startWindowDrag} onDoubleClick={toggleWindowMaximize}>
+      <div className="titlebar-brand">
         <BookHeart size={17} /> Pretend's Note
       </div>
-      <div className="titlebar-page" data-tauri-drag-region>
+      <div className="titlebar-page">
         {title}
       </div>
       <div className="window-controls" aria-label="窗口控制">
@@ -189,7 +209,53 @@ function GlobalMiniPlayer() {
 
 export function AppShell() {
   const [collapsed, setCollapsed] = useState(false);
+  const [noteRecall, setNoteRecall] = useState<{
+    noteId: string;
+    path: string;
+    title: string;
+    state: unknown;
+    expiresAt: number;
+  } | null>(null);
   const { reduceMotion, nickname, avatar, appearance } = usePreferences();
+  const { notes } = useLibrary();
+  const routeLocation = useLocation();
+  const navigate = useNavigate();
+  const previousRoute = useRef(routeLocation);
+
+  useEffect(() => {
+    const previous = previousRoute.current;
+    const previousNote = parseNoteRoute(previous.pathname);
+    if (shouldDismissNoteRecall(routeLocation.pathname)) {
+      setNoteRecall(null);
+    } else if (
+      previousNote &&
+      shouldOfferNoteRecall(previous.pathname, routeLocation.pathname)
+    ) {
+      setNoteRecall({
+        noteId: previousNote.id,
+        path: previous.pathname,
+        title:
+          notes.find((item) => item.id === previousNote.id)?.title ||
+          "刚才的笔记",
+        state: previous.state,
+        expiresAt: Date.now() + 10_000,
+      });
+    }
+    previousRoute.current = routeLocation;
+  }, [notes, routeLocation]);
+
+  useEffect(() => {
+    if (!noteRecall) return;
+    if (!notes.some((item) => item.id === noteRecall.noteId)) {
+      setNoteRecall(null);
+      return;
+    }
+    const timer = window.setTimeout(
+      () => setNoteRecall(null),
+      Math.max(0, noteRecall.expiresAt - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [noteRecall, notes]);
 
   return (
     <div
@@ -229,7 +295,7 @@ export function AppShell() {
             </NavLink>
           ))}
         </nav>
-        <div className="sidebar-footer">
+        <div className="sidebar-footer sidebar-utility-zone">
           <NavLink
             to="/settings"
             className={({ isActive }) =>
@@ -266,22 +332,52 @@ export function AppShell() {
         </div>
       </aside>
       <main className="page">
-        <Suspense
-          fallback={
-            <div className="route-loading" role="status" aria-live="polite">
-              <span className="route-loading-mark" aria-hidden="true">
-                <BookHeart size={22} />
-                <Sparkles size={12} />
-              </span>
-              <strong>正在翻开这一页…</strong>
-              <small>内容马上就好</small>
-            </div>
-          }
-        >
+        <RouteErrorBoundary key={routeLocation.key}>
           <Outlet />
-        </Suspense>
+        </RouteErrorBoundary>
       </main>
       <GlobalMiniPlayer />
+      {noteRecall && (
+        <section
+          key={noteRecall.expiresAt}
+          className="note-recall-toast"
+          role="status"
+          aria-label="返回刚才阅读的笔记"
+        >
+          <button
+            className="note-recall-main"
+            onClick={() => {
+              const target = noteRecall;
+              setNoteRecall(null);
+              const previousState =
+                target.state && typeof target.state === "object"
+                  ? target.state
+                  : {};
+              navigate(target.path, {
+                state: {
+                  ...previousState,
+                  restoreReadingPosition: target.path.startsWith("/note/"),
+                },
+              });
+            }}
+          >
+            <span><Undo2 size={16} /></span>
+            <span>
+              <small>返回刚才笔记</small>
+              <strong>{noteRecall.title}</strong>
+            </span>
+          </button>
+          <button
+            className="note-recall-dismiss"
+            onClick={() => setNoteRecall(null)}
+            aria-label="关闭返回笔记提示"
+          >
+            <X size={14} />
+          </button>
+          <i aria-hidden="true" />
+        </section>
+      )}
+      <StudyAssistant />
       <CommandCenter />
     </div>
   );

@@ -11,7 +11,7 @@
 也可以在 PowerShell 中运行：
 
 ```powershell
-cd E:\Notes
+cd <项目目录>
 $env:Path="$env:USERPROFILE\.cargo\bin;$env:Path"
 npm run desktop
 ```
@@ -20,7 +20,7 @@ npm run desktop
 
 ## 首次启动
 
-1. 点击“选择资料库的父文件夹”。建议选择 `E:\Notes` 以外的一个专用测试文件夹，也可以先新建空文件夹。
+1. 点击“选择资料库的父文件夹”。建议选择项目目录以外的一个专用测试文件夹，也可以先新建空文件夹。
 2. 软件会在所选位置创建 `PretendsNoteLibrary`。
 3. 点击“创建资料库并开始”，进入首页。
 4. 在“设置”页可以看到当前资料库的完整路径。
@@ -200,7 +200,7 @@ PretendsNoteLibrary/
 - 1440×900 下首页、笔记列表、编辑器和 Galgame 页面无横向溢出。
 - 四个核心页面无浏览器控制台错误。
 - Tauri 桌面开发窗口已重新编译并成功启动。
-- 当前桌面测试进程使用 `E:\Notes\src-tauri\target\debug\pretends-note.exe`，未制作安装包。
+- 桌面开发测试进程使用 `<项目目录>\src-tauri\target\debug\pretends-note.exe`；正式安装包通过发布流程单独构建。
 - 实际测试资料库已生成 `database-before-v3-*.db` 迁移备份，既有笔记表保持不变。
 
 ## 当前限制

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import {
   Grid2X2,
   Library,
@@ -8,32 +9,45 @@ import {
   Tags,
   Trash2,
   X,
+  Heart,
+  Archive,
 } from "lucide-react";
 import { useLocation } from "react-router-dom";
 import { NoteCard } from "../components/NoteCard";
 import { usePreferences } from "../preferences";
 import { useLibrary } from "../library";
-import type { NoteSummary } from "../types";
+import type { NoteSearchHit, NoteSummary } from "../types";
 import { NewNoteMenu } from "../components/NewNoteMenu";
 import { sceneVariables } from "../appearance";
+import { buildNoteTimeline } from "../noteTimeline";
 
 export function NotesPage() {
   const location = useLocation();
+  const returnTo = `${location.pathname}${location.search}`;
   const { background, appearance } = usePreferences();
-  const { notes, desktop, moveNoteToTrash } = useLibrary();
+  const { notes, desktop, moveNoteToTrash, setNoteState } = useLibrary();
+  const [view, setView] = useState<"all" | "favorite" | "timeline">("all");
+  const [titleOnly, setTitleOnly] = useState(false);
+  const [searchHits, setSearchHits] = useState<Record<string, string>>({});
+  const [searching, setSearching] = useState(false);
+  const [stateError, setStateError] = useState("");
+  const visibleNotes = useMemo(
+    () => notes.filter((note) => view !== "favorite" || note.isFavorite),
+    [notes, view],
+  );
   const notebooks = useMemo(
     () =>
-      Array.from(new Set(notes.map((note) => note.notebook))).sort((a, b) =>
-        a.localeCompare(b, "zh-CN"),
+      Array.from(new Set(visibleNotes.map((note) => note.notebook))).sort(
+        (a, b) => a.localeCompare(b, "zh-CN"),
       ),
-    [notes],
+    [visibleNotes],
   );
   const tags = useMemo(
     () =>
-      Array.from(new Set(notes.flatMap((note) => note.tags))).sort((a, b) =>
-        a.localeCompare(b, "zh-CN"),
+      Array.from(new Set(visibleNotes.flatMap((note) => note.tags))).sort(
+        (a, b) => a.localeCompare(b, "zh-CN"),
       ),
-    [notes],
+    [visibleNotes],
   );
   const query = new URLSearchParams(location.search);
   const queryNotebook = query.get("notebook") || "";
@@ -53,14 +67,48 @@ export function NotesPage() {
       "全部",
       ...Array.from(
         new Set(
-          notes
+          visibleNotes
             .filter((note) => !notebook || note.notebook === notebook)
             .map((note) => note.category),
         ),
       ),
     ],
-    [notebook, notes],
+    [notebook, visibleNotes],
   );
+  useEffect(() => {
+    const value = search.trim();
+    if (!desktop || !value) {
+      setSearchHits({});
+      setSearching(false);
+      return;
+    }
+    setSearchHits({});
+    setSearching(true);
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void invoke<NoteSearchHit[]>("search_notes", {
+        query: value,
+        titleOnly,
+        archived: false,
+      })
+        .then((hits) => {
+          if (active)
+            setSearchHits(
+              Object.fromEntries(hits.map((hit) => [hit.id, hit.snippet])),
+            );
+        })
+        .catch((reason) => {
+          if (active) setStateError(String(reason));
+        })
+        .finally(() => {
+          if (active) setSearching(false);
+        });
+    }, 220);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [desktop, search, titleOnly, view]);
   useEffect(() => {
     setNotebook(queryNotebook);
     setCategory(queryCategory);
@@ -68,21 +116,59 @@ export function NotesPage() {
   }, [queryCategory, queryNotebook, queryTag]);
   const filtered = useMemo(
     () =>
-      notes
-        .filter(
-          (note) =>
+      visibleNotes
+        .filter((note) => {
+          const value = search.trim().toLowerCase();
+          const metadata = titleOnly
+            ? note.title
+            : `${note.title} ${note.notebook} ${note.category} ${note.tags.join(" ")}`;
+          const metadataMatch = metadata.toLowerCase().includes(value);
+          const searchMatch =
+            !value || metadataMatch || Boolean(searchHits[note.id]);
+          return (
             (!notebook || note.notebook === notebook) &&
             (category === "全部" || note.category === category) &&
             (!tag || note.tags.includes(tag)) &&
-            note.title.toLowerCase().includes(search.trim().toLowerCase()),
-        )
-        .sort((left, right) =>
-          sort === "updated"
+            searchMatch
+          );
+        })
+        .sort((left, right) => {
+          if (view === "timeline") return right.createdAt - left.createdAt;
+          const pin =
+            Number(Boolean(right.pinnedAt)) - Number(Boolean(left.pinnedAt));
+          if (pin) return pin;
+          if (left.pinnedAt && right.pinnedAt)
+            return right.pinnedAt - left.pinnedAt;
+          return sort === "updated"
             ? right.updatedAt - left.updatedAt
-            : right.createdAt - left.createdAt,
-        ),
-    [category, notebook, notes, search, sort, tag],
+            : right.createdAt - left.createdAt;
+        }),
+    [
+      category,
+      notebook,
+      search,
+      searchHits,
+      sort,
+      tag,
+      titleOnly,
+      view,
+      visibleNotes,
+    ],
   );
+
+  const timeline = useMemo(() => buildNoteTimeline(filtered), [filtered]);
+
+  async function changeState(note: NoteSummary, action: "favorite" | "pin") {
+    setStateError("");
+    try {
+      if (action === "favorite")
+        await setNoteState(note.id, { favorite: !note.isFavorite });
+      if (action === "pin")
+        await setNoteState(note.id, { pinned: !note.pinnedAt });
+    } catch (reason) {
+      setStateError(String(reason));
+    }
+  }
 
   async function confirmDelete() {
     if (!deleteTarget || deleting) return;
@@ -123,7 +209,7 @@ export function NotesPage() {
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="搜索标题…"
+            placeholder="搜索标题、正文、分类或标签…"
           />
           {search && (
             <button onClick={() => setSearch("")} aria-label="清空搜索">
@@ -164,33 +250,89 @@ export function NotesPage() {
             ))}
           </select>
         </label>
-        <select
-          aria-label="排序方式"
-          value={sort}
-          onChange={(event) =>
-            setSort(event.target.value as "updated" | "created")
-          }
-        >
-          <option value="updated">最近修改</option>
-          <option value="created">最近创建</option>
-        </select>
-        <div className="view-switch">
-          <button
-            className={mode === "grid" ? "active" : ""}
-            onClick={() => setMode("grid")}
-            aria-label="卡片模式"
+        {view === "timeline" ? (
+          <span className="timeline-sort-hint">
+            <Archive size={15} />
+            按创建时间
+          </span>
+        ) : (
+          <select
+            aria-label="排序方式"
+            value={sort}
+            onChange={(event) =>
+              setSort(event.target.value as "updated" | "created")
+            }
           >
-            <Grid2X2 size={16} />
-          </button>
-          <button
-            className={mode === "list" ? "active" : ""}
-            onClick={() => setMode("list")}
-            aria-label="列表模式"
-          >
-            <List size={17} />
-          </button>
-        </div>
+            <option value="updated">最近修改</option>
+            <option value="created">最近创建</option>
+          </select>
+        )}
+        {view !== "timeline" && (
+          <div className="view-switch">
+            <button
+              className={mode === "grid" ? "active" : ""}
+              onClick={() => setMode("grid")}
+              aria-label="卡片模式"
+            >
+              <Grid2X2 size={16} />
+            </button>
+            <button
+              className={mode === "list" ? "active" : ""}
+              onClick={() => setMode("list")}
+              aria-label="列表模式"
+            >
+              <List size={17} />
+            </button>
+          </div>
+        )}
       </section>
+      <div className="notes-view-tabs" aria-label="笔记视图">
+        <button
+          className={view === "all" ? "active" : ""}
+          onClick={() => {
+            setView("all");
+            setNotebook("");
+            setCategory("全部");
+            setTag("");
+          }}
+        >
+          全部笔记
+        </button>
+        <button
+          className={view === "favorite" ? "active" : ""}
+          onClick={() => {
+            setView("favorite");
+            setNotebook("");
+            setCategory("全部");
+            setTag("");
+          }}
+        >
+          <Heart size={14} />
+          收藏
+        </button>
+        <button
+          className={view === "timeline" ? "active" : ""}
+          onClick={() => {
+            setView("timeline");
+            setNotebook("");
+            setCategory("全部");
+            setTag("");
+          }}
+        >
+          <Archive size={14} />
+          时间归档
+        </button>
+        <button
+          className={`search-scope ${titleOnly ? "active" : ""}`}
+          onClick={() => setTitleOnly((value) => !value)}
+        >
+          {titleOnly ? "仅搜索标题" : "搜索全部内容"}
+        </button>
+        {searching && <span>正在查找正文…</span>}
+      </div>
+      {stateError && (
+        <p className="scene-error notes-state-error">{stateError}</p>
+      )}
       <div className="category-tabs">
         {categories.map((item) => (
           <button
@@ -202,7 +344,51 @@ export function NotesPage() {
           </button>
         ))}
       </div>
-      {filtered.length ? (
+      {filtered.length && view === "timeline" ? (
+        <div className="note-timeline">
+          {timeline.map((year) => (
+            <section className="note-timeline-year" key={year.year}>
+              <header>
+                <strong>{year.year}</strong>
+                <span>
+                  {year.months.reduce(
+                    (count, month) => count + month.items.length,
+                    0,
+                  )}{" "}
+                  篇
+                </span>
+              </header>
+              {year.months.map((month) => (
+                <section className="note-timeline-month" key={month.month}>
+                  <h2>{month.month} 月</h2>
+                  <div>
+                    {month.items.map((note, index) => (
+                      <div className="note-timeline-entry" key={note.id}>
+                        <time>
+                          {new Date(note.createdAt)
+                            .getDate()
+                            .toString()
+                            .padStart(2, "0")}
+                        </time>
+                        <NoteCard
+                          note={note}
+                          index={index}
+                          mode="list"
+                          onDelete={desktop ? setDeleteTarget : undefined}
+                          onState={desktop ? changeState : undefined}
+                          searchSnippet={searchHits[note.id]}
+                          searchQuery={search}
+                          returnTo={returnTo}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </section>
+          ))}
+        </div>
+      ) : filtered.length ? (
         <div className={`note-grid ${mode === "list" ? "list-layout" : ""}`}>
           {filtered.map((note, index) => (
             <NoteCard
@@ -211,6 +397,10 @@ export function NotesPage() {
               index={index}
               mode={mode}
               onDelete={desktop ? setDeleteTarget : undefined}
+              onState={desktop ? changeState : undefined}
+              searchSnippet={searchHits[note.id]}
+              searchQuery={search}
+              returnTo={returnTo}
             />
           ))}
         </div>

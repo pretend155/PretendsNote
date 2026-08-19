@@ -28,6 +28,7 @@ import type {
   OrganizationIndex,
   RestoreBackupReport,
   SaveGalgameInput,
+  FavoriteGalgameScreenshot,
   SaveTemplateInput,
   TrashedNote,
 } from "./types";
@@ -55,6 +56,7 @@ type LibraryContextValue = {
   templates: NoteTemplate[];
   error: string | null;
   initializeLibrary: (basePath: string) => Promise<void>;
+  switchLibrary: (selectedPath: string) => Promise<void>;
   createNote: (input?: CreateNoteInput) => Promise<NoteDocument>;
   getNote: (id: string) => Promise<NoteDocument>;
   getNoteDiskSnapshot: (id: string) => Promise<NoteDiskSnapshot>;
@@ -65,6 +67,10 @@ type LibraryContextValue = {
     content: string,
     tags: string[],
   ) => Promise<NoteDocument>;
+  setNoteState: (
+    id: string,
+    patch: { favorite?: boolean; pinned?: boolean },
+  ) => Promise<NoteDocument>;
   moveNote: (
     noteId: string,
     notebook: string,
@@ -73,6 +79,11 @@ type LibraryContextValue = {
   attachImage: (
     noteId: string,
     sourcePath: string,
+  ) => Promise<AttachmentResult>;
+  attachClipboardImage: (
+    noteId: string,
+    bytes: number[],
+    mimeType: string,
   ) => Promise<AttachmentResult>;
   setCover: (noteId: string, sourcePath: string) => Promise<NoteDocument>;
   updateCoverCrop: (
@@ -87,6 +98,8 @@ type LibraryContextValue = {
   permanentlyDeleteNote: (noteId: string) => Promise<void>;
   getGalgame: (id: string) => Promise<GalgameDocument>;
   saveGalgame: (input: SaveGalgameInput) => Promise<GalgameDocument>;
+  listFavoriteGalgameScreenshots: () => Promise<FavoriteGalgameScreenshot[]>;
+  setGalgameScreenshotFavorite: (galgameId: string, screenshotId: string, favorite: boolean) => Promise<GalgameDocument>;
   previewLocalImage: (sourcePath: string) => Promise<string>;
   refreshNotes: () => Promise<void>;
   refreshTrash: () => Promise<void>;
@@ -100,6 +113,7 @@ type LibraryContextValue = {
     title: string,
     completed: boolean,
   ) => Promise<void>;
+  incrementDailyTaskPomodoro: (id: string) => Promise<void>;
   deleteDailyTask: (id: string) => Promise<void>;
   refreshOrganization: () => Promise<void>;
   createNotebook: (name: string) => Promise<void>;
@@ -141,7 +155,10 @@ type LibraryContextValue = {
     category?: string,
   ) => Promise<ImportReport>;
   estimateBackup: (includeMusic: boolean) => Promise<BackupEstimate>;
-  exportBackup: (destinationPath: string, includeMusic: boolean) => Promise<BackupReport>;
+  exportBackup: (
+    destinationPath: string,
+    includeMusic: boolean,
+  ) => Promise<BackupReport>;
   inspectBackup: (backupPath: string) => Promise<BackupInspection>;
   restoreBackup: (
     backupPath: string,
@@ -166,6 +183,9 @@ const previewNotes: NoteDocument[] = [
     coverFocusY: 50,
     coverZoom: 1,
     hasManualCover: false,
+    isFavorite: false,
+    pinnedAt: null,
+    archivedAt: null,
     assetBasePath: "",
     content:
       "# Java 并发：从线程到线程池\n\n> 并发问题的核心，是在正确性、吞吐量与可维护性之间取得平衡。\n\n## 常见参数\n\n- `corePoolSize`：核心线程数\n- `maximumPoolSize`：最大线程数",
@@ -185,6 +205,9 @@ const previewNotes: NoteDocument[] = [
     coverFocusY: 50,
     coverZoom: 1,
     hasManualCover: false,
+    isFavorite: false,
+    pinnedAt: null,
+    archivedAt: null,
     assetBasePath: "",
     content:
       "# 浏览器缓存协商流程\n\n## 强缓存\n\nCache-Control 决定资源是否可以直接复用。",
@@ -204,6 +227,9 @@ const previewNotes: NoteDocument[] = [
     coverFocusY: 50,
     coverZoom: 1,
     hasManualCover: false,
+    isFavorite: false,
+    pinnedAt: null,
+    archivedAt: null,
     assetBasePath: "",
     content: "# 夏日学习记录\n\n今天把线程池的拒绝策略重新梳理了一遍。",
   },
@@ -217,6 +243,7 @@ const previewDailyTasks: DailyTask[] = [
     taskDate: localDateKey(),
     title: "复习 Java 并发中的线程池参数",
     completed: true,
+    pomodoroCount: 2,
     createdAt: previewTime - 2000,
     updatedAt: previewTime - 1000,
   },
@@ -225,6 +252,7 @@ const previewDailyTasks: DailyTask[] = [
     taskDate: localDateKey(),
     title: "整理今天遇到的面试问题",
     completed: false,
+    pomodoroCount: 1,
     createdAt: previewTime - 1000,
     updatedAt: previewTime - 1000,
   },
@@ -459,6 +487,17 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     ],
   );
 
+  const switchLibrary = useCallback(
+    async (selectedPath: string) => {
+      if (!desktop) throw new Error("浏览器预览不能切换真实资料库。");
+      setError(null);
+      const state = await invoke<AppState>("switch_library", { selectedPath });
+      setInitialized(state.initialized);
+      setLibraryPath(state.libraryPath);
+    },
+    [desktop],
+  );
+
   const createNote = useCallback(
     async (input: CreateNoteInput = {}) => {
       if (!desktop)
@@ -493,7 +532,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const acceptExternalNote = useCallback(
     async (id: string) => {
       if (!desktop) throw new Error("浏览器模式不能载入外部笔记版本。");
-      const result = await invoke<ExternalNoteResult>("accept_external_note", { id });
+      const result = await invoke<ExternalNoteResult>("accept_external_note", {
+        id,
+      });
       setNotes((current) =>
         current.map((note) => (note.id === id ? result.note : note)),
       );
@@ -507,6 +548,23 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       if (!desktop) throw new Error("浏览器模式不会保存修改。");
       const document = await invoke<NoteDocument>("save_note", {
         input: { id, title, content, tags },
+      });
+      setNotes((current) =>
+        current.map((note) => (note.id === id ? document : note)),
+      );
+      return document;
+    },
+    [desktop],
+  );
+
+  const setNoteState = useCallback(
+    async (id: string, patch: { favorite?: boolean; pinned?: boolean }) => {
+      if (!desktop) throw new Error("浏览器模式不会修改笔记状态。");
+      const document = await invoke<NoteDocument>("set_note_state", {
+        id,
+        favorite: patch.favorite ?? null,
+        pinned: patch.pinned ?? null,
+        archived: null,
       });
       setNotes((current) =>
         current.map((note) => (note.id === id ? document : note)),
@@ -538,6 +596,18 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       return invoke<AttachmentResult>("attach_note_image", {
         noteId,
         sourcePath,
+      });
+    },
+    [desktop],
+  );
+
+  const attachClipboardImage = useCallback(
+    async (noteId: string, bytes: number[], mimeType: string) => {
+      if (!desktop) throw new Error("浏览器模式不能保存剪贴板图片。");
+      return invoke<AttachmentResult>("attach_note_clipboard_image", {
+        noteId,
+        bytes,
+        mimeType,
       });
     },
     [desktop],
@@ -639,6 +709,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [desktop],
   );
 
+  const listFavoriteGalgameScreenshots = useCallback(async () => {
+    if (!desktop) return [];
+    return invoke<FavoriteGalgameScreenshot[]>("list_favorite_galgame_screenshots");
+  }, [desktop]);
+
+  const setGalgameScreenshotFavorite = useCallback(async (galgameId: string, screenshotId: string, favorite: boolean) => {
+    if (!desktop) throw new Error("浏览器模式不会保存截图喜欢状态。");
+    return invoke<GalgameDocument>("set_galgame_screenshot_favorite", { galgameId, screenshotId, favorite });
+  }, [desktop]);
+
   const previewLocalImage = useCallback(
     async (sourcePath: string) => {
       if (!desktop) throw new Error("浏览器模式不能读取本地图片。");
@@ -675,6 +755,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
             taskDate: localDateKey(),
             title: title.trim(),
             completed: false,
+            pomodoroCount: 0,
             createdAt: now,
             updatedAt: now,
           },
@@ -726,6 +807,29 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         return;
       }
       setDailyTasks(await invoke<DailyTask[]>("delete_daily_task", { id }));
+    },
+    [desktop],
+  );
+
+  const incrementDailyTaskPomodoro = useCallback(
+    async (id: string) => {
+      if (!desktop) {
+        setDailyTasks((current) =>
+          current.map((item) =>
+            item.id === id
+              ? {
+                  ...item,
+                  pomodoroCount: item.pomodoroCount + 1,
+                  updatedAt: Date.now(),
+                }
+              : item,
+          ),
+        );
+        return;
+      }
+      setDailyTasks(
+        await invoke<DailyTask[]>("increment_daily_task_pomodoro", { id }),
+      );
     },
     [desktop],
   );
@@ -871,7 +975,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     async (templateId: string, notebook?: string, category?: string) => {
       if (!desktop) throw new Error("浏览器预览不会创建真实笔记。");
       const document = await invoke<NoteDocument>("create_note_from_template", {
-        input: { templateId, notebook: notebook || null, category: category || null },
+        input: {
+          templateId,
+          notebook: notebook || null,
+          category: category || null,
+        },
       });
       await Promise.all([refreshNotes(), refreshOrganization()]);
       return document;
@@ -914,7 +1022,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const exportBackup = useCallback(
     async (destinationPath: string, includeMusic: boolean) => {
       if (!desktop) throw new Error("浏览器预览不会导出真实备份。");
-      return invoke<BackupReport>("export_backup", { destinationPath, includeMusic });
+      return invoke<BackupReport>("export_backup", {
+        destinationPath,
+        includeMusic,
+      });
     },
     [desktop],
   );
@@ -952,13 +1063,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       templates,
       error,
       initializeLibrary,
+      switchLibrary,
       createNote,
       getNote,
       getNoteDiskSnapshot,
       acceptExternalNote,
       saveNote,
+      setNoteState,
       moveNote,
       attachImage,
+      attachClipboardImage,
       setCover,
       updateCoverCrop,
       clearCover,
@@ -967,6 +1081,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       permanentlyDeleteNote,
       getGalgame,
       saveGalgame,
+      listFavoriteGalgameScreenshots,
+      setGalgameScreenshotFavorite,
       previewLocalImage,
       refreshNotes,
       refreshTrash,
@@ -976,6 +1092,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       refreshDailyTasks,
       createDailyTask,
       updateDailyTask,
+      incrementDailyTaskPomodoro,
       deleteDailyTask,
       refreshOrganization,
       createNotebook,
@@ -1012,13 +1129,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       templates,
       error,
       initializeLibrary,
+      switchLibrary,
       createNote,
       getNote,
       getNoteDiskSnapshot,
       acceptExternalNote,
       saveNote,
+      setNoteState,
       moveNote,
       attachImage,
+      attachClipboardImage,
       setCover,
       updateCoverCrop,
       clearCover,
@@ -1027,6 +1147,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       permanentlyDeleteNote,
       getGalgame,
       saveGalgame,
+      listFavoriteGalgameScreenshots,
+      setGalgameScreenshotFavorite,
       previewLocalImage,
       refreshNotes,
       refreshTrash,
@@ -1036,6 +1158,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       refreshDailyTasks,
       createDailyTask,
       updateDailyTask,
+      incrementDailyTaskPomodoro,
       deleteDailyTask,
       refreshOrganization,
       createNotebook,

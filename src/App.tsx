@@ -1,30 +1,34 @@
-import { lazy } from "react";
+import { useEffect } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
 import { PreferencesProvider } from "./preferences";
 import { LibraryProvider, useLibrary } from "./library";
 import { OnboardingPage } from "./pages/OnboardingPage";
 import { MusicPlayerProvider } from "./musicPlayer";
-
-const HomePage = lazy(() => import("./pages/HomePage").then((module) => ({ default: module.HomePage })));
-const NotesPage = lazy(() => import("./pages/NotesPage").then((module) => ({ default: module.NotesPage })));
-const EditorPage = lazy(() => import("./pages/EditorPage").then((module) => ({ default: module.EditorPage })));
-const GalgamePage = lazy(() => import("./pages/GalgamePage").then((module) => ({ default: module.GalgamePage })));
-const GalgameListPage = lazy(() => import("./pages/GalgameListPage").then((module) => ({ default: module.GalgameListPage })));
-const SettingsPage = lazy(() => import("./pages/SettingsPage").then((module) => ({ default: module.SettingsPage })));
-const PlaceholderPage = lazy(() => import("./pages/PlaceholderPage").then((module) => ({ default: module.PlaceholderPage })));
-const CheckInPage = lazy(() => import("./pages/CheckInPage").then((module) => ({ default: module.CheckInPage })));
-const TrashPage = lazy(() => import("./pages/TrashPage").then((module) => ({ default: module.TrashPage })));
-const NotebooksPage = lazy(() => import("./pages/NotebooksPage").then((module) => ({ default: module.NotebooksPage })));
-const NotebookDirectoryPage = lazy(() => import("./pages/NotebookDirectoryPage").then((module) => ({ default: module.NotebookDirectoryPage })));
-const NoteReaderPage = lazy(() => import("./pages/NoteReaderPage").then((module) => ({ default: module.NoteReaderPage })));
-const TemplatesPage = lazy(() => import("./pages/TemplatesPage").then((module) => ({ default: module.TemplatesPage })));
-const BackgroundSettingsPage = lazy(() => import("./pages/BackgroundSettingsPage").then((module) => ({ default: module.BackgroundSettingsPage })));
-const ShortcutSettingsPage = lazy(() => import("./pages/ShortcutSettingsPage").then((module) => ({ default: module.ShortcutSettingsPage })));
-const MusicPage = lazy(() => import("./pages/MusicPage").then((module) => ({ default: module.MusicPage })));
+import { BackgroundSettingsPage } from "./pages/BackgroundSettingsPage";
+import { CheckInPage } from "./pages/CheckInPage";
+import { EditorPage } from "./pages/EditorPage";
+import { GalgameListPage } from "./pages/GalgameListPage";
+import { GalgamePage } from "./pages/GalgamePage";
+import { HomePage } from "./pages/HomePage";
+import { MusicPage } from "./pages/MusicPage";
+import { NotebookDirectoryPage } from "./pages/NotebookDirectoryPage";
+import { NotebooksPage } from "./pages/NotebooksPage";
+import { NoteReaderPage } from "./pages/NoteReaderPage";
+import { NotesPage } from "./pages/NotesPage";
+import { PlaceholderPage } from "./pages/PlaceholderPage";
+import { SettingsPage } from "./pages/SettingsPage";
+import { ShortcutSettingsPage } from "./pages/ShortcutSettingsPage";
+import { TemplatesPage } from "./pages/TemplatesPage";
+import { TrashPage } from "./pages/TrashPage";
+import { BookmarksPage } from "./pages/BookmarksPage";
 
 function AppContent() {
   const { loading, initialized, desktop } = useLibrary();
+  useEffect(() => {
+    if (desktop && initialized) void invoke("run_auto_backup_if_due").catch(() => undefined);
+  }, [desktop, initialized]);
   if (loading) return <div className="app-loading">正在打开私人书房…</div>;
   if (desktop && !initialized) return <OnboardingPage />;
   return (
@@ -35,6 +39,7 @@ function AppContent() {
           <Route path="/notes" element={<NotesPage />} />
           <Route path="/notebooks" element={<NotebooksPage />} />
           <Route path="/notebooks/:name" element={<NotebookDirectoryPage />} />
+          <Route path="/bookmarks" element={<BookmarksPage />} />
           <Route path="/note/:id" element={<NoteReaderPage />} />
           <Route path="/templates" element={<TemplatesPage />} />
           <Route path="/editor/:id" element={<EditorPage />} />

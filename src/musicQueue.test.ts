@@ -45,8 +45,12 @@ describe("音乐来源队列", () => {
 });
 
 describe("播放模式", () => {
-  it("顺序播放在队尾停止", () => {
-    expect(nextQueueIndex({ length: 3, currentIndex: 2, direction: 1, mode: "sequence" })).toBeNull();
+  it("顺序播放在队尾回到第一首并继续", () => {
+    expect(nextQueueIndex({ length: 3, currentIndex: 2, direction: 1, mode: "sequence" })).toBe(0);
+  });
+
+  it("顺序播放在队首点击上一首会回到最后一首", () => {
+    expect(nextQueueIndex({ length: 3, currentIndex: 0, direction: -1, mode: "sequence" })).toBe(2);
   });
 
   it("列表循环在队尾回到第一首", () => {

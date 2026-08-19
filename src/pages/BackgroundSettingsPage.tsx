@@ -4,6 +4,7 @@ import {
   BookOpen,
   CalendarCheck2,
   Check,
+  Crop,
   Gamepad2,
   ImagePlus,
   Library,
@@ -13,7 +14,9 @@ import {
   RotateCcw,
   Save,
   SlidersHorizontal,
+  Sparkles,
   SwatchBook,
+  Bookmark,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
@@ -32,18 +35,23 @@ import {
 import type { AppearanceSettings, MusicVisualSettings, SceneAppearance } from "../types";
 import { CroppedImage, ImageCropDialog, type CropValues } from "../components/ImageCropDialog";
 
+type SceneKind = BackgroundKind | "welcome";
+
 const scenes: Array<{
-  kind: BackgroundKind;
+  kind: SceneKind;
   label: string;
   title: string;
   copy: string;
   icon: typeof BookOpen;
+  managesImage?: boolean;
 }> = [
-  { kind: "home", label: "Study room", title: "首页与笔记列表", copy: "欢迎页、笔记列表与阅读入口共享这一束光。", icon: BookOpen },
-  { kind: "checkIn", label: "Daily rhythm", title: "学习打卡", copy: "月历、今日任务和学习足迹的安静底色。", icon: CalendarCheck2 },
-  { kind: "galgame", label: "Visual archive", title: "Galgame 档案室", copy: "横屏封面收藏架背后的档案氛围。", icon: Gamepad2 },
-  { kind: "bookshelf", label: "Private shelves", title: "笔记本书架", copy: "书封与纸质层板背后的私人收藏空间。", icon: Library },
-  { kind: "music", label: "Local record room", title: "音乐室", copy: "唱片、歌词与私人歌单背后的夜色。", icon: Music2 },
+  { kind: "home", label: "Study room", title: "首页与笔记列表", copy: "首页、笔记列表与阅读入口共享这一束光。", icon: BookOpen, managesImage: true },
+  { kind: "welcome", label: "Welcome screen", title: "首页欢迎屏", copy: "单独调节首页收藏截图轮播；文字和按钮始终保持清晰。", icon: Sparkles },
+  { kind: "checkIn", label: "Daily rhythm", title: "学习打卡", copy: "月历、今日任务和学习足迹的安静底色。", icon: CalendarCheck2, managesImage: true },
+  { kind: "galgame", label: "Visual archive", title: "Galgame 档案室", copy: "横屏封面收藏架背后的档案氛围。", icon: Gamepad2, managesImage: true },
+  { kind: "bookshelf", label: "Private shelves", title: "笔记本书架", copy: "书封与纸质层板背后的私人收藏空间。", icon: Library, managesImage: true },
+  { kind: "music", label: "Local record room", title: "音乐室", copy: "唱片、歌词与私人歌单背后的夜色。", icon: Music2, managesImage: true },
+  { kind: "bookmarks", label: "Web ticket wall", title: "网址收藏", copy: "网站票根与书签印章背后的私人网络入口。", icon: Bookmark, managesImage: true },
 ];
 
 type SliderKey = "opacity" | "blur" | "brightness" | "maskStrength";
@@ -57,13 +65,14 @@ const sliderFields: Array<{ key: SliderKey; label: string; min: number; max: num
 
 export function BackgroundSettingsPage() {
   const navigate = useNavigate();
-  const { desktop, previewLocalImage } = useLibrary();
+  const { desktop, previewLocalImage, listFavoriteGalgameScreenshots } = useLibrary();
   const {
     background,
     checkInBackground,
     galgameBackground,
     bookshelfBackground,
     musicBackground,
+    bookmarksBackground,
     appearance,
     saveAppearance,
     saveBackground,
@@ -71,18 +80,27 @@ export function BackgroundSettingsPage() {
     refreshBackgrounds,
   } = usePreferences();
   const [draft, setDraft] = useState<AppearanceSettings>(() => cloneAppearance(appearance));
-  const [working, setWorking] = useState<BackgroundKind | "theme" | null>(null);
-  const [saved, setSaved] = useState<BackgroundKind | "theme" | null>(null);
-  const [errors, setErrors] = useState<Partial<Record<BackgroundKind | "theme", string>>>({});
+  const [working, setWorking] = useState<SceneKind | "theme" | null>(null);
+  const [saved, setSaved] = useState<SceneKind | "theme" | null>(null);
+  const [errors, setErrors] = useState<Partial<Record<SceneKind | "theme", string>>>({});
+  const [welcomePreview, setWelcomePreview] = useState(background);
   const touched = useRef(false);
   const [musicVisual, setMusicVisual] = useState<MusicVisualSettings>({ discPath: null, discFocusX: 50, discFocusY: 50, discZoom: 1 });
   const [discCrop, setDiscCrop] = useState<{ sourcePath: string | null; preview: string; value: CropValues } | null>(null);
-  const values: Record<BackgroundKind, string> = {
+  const [backgroundCrop, setBackgroundCrop] = useState<{
+    kind: SceneKind;
+    sourcePath: string | null;
+    preview: string;
+    value: CropValues;
+  } | null>(null);
+  const values: Record<SceneKind, string> = {
     home: background,
+    welcome: welcomePreview,
     checkIn: checkInBackground,
     galgame: galgameBackground,
     bookshelf: bookshelfBackground,
     music: musicBackground,
+    bookmarks: bookmarksBackground,
   };
 
   useEffect(() => {
@@ -90,6 +108,12 @@ export function BackgroundSettingsPage() {
     void refreshAppearance();
     if (desktop) void invoke<MusicVisualSettings>("get_music_visual_settings").then(setMusicVisual);
   }, [desktop, refreshAppearance, refreshBackgrounds]);
+
+  useEffect(() => {
+    void listFavoriteGalgameScreenshots().then((items) => {
+      setWelcomePreview(items[0]?.path ? convertFileSrc(items[0].path) : background);
+    });
+  }, [background, listFavoriteGalgameScreenshots]);
 
   async function chooseDiscImage() {
     if (!desktop || working) return;
@@ -128,7 +152,7 @@ export function BackgroundSettingsPage() {
     setDraft(change);
   }
 
-  function updateScene(kind: BackgroundKind, patch: Partial<SceneAppearance>) {
+  function updateScene(kind: SceneKind, patch: Partial<SceneAppearance>) {
     editDraft((current) => ({
       ...current,
       scenes: { ...current.scenes, [kind]: { ...current.scenes[kind], ...patch } },
@@ -144,10 +168,61 @@ export function BackgroundSettingsPage() {
       filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "webp", "gif", "bmp"] }],
     });
     if (typeof source !== "string") return;
+    setErrors((current) => ({ ...current, [kind]: "" }));
+    try {
+      setBackgroundCrop({
+        kind,
+        sourcePath: source,
+        preview: await previewLocalImage(source),
+        value: { focusX: 50, focusY: 50, zoom: 1 },
+      });
+    } catch (reason) {
+      setErrors((current) => ({ ...current, [kind]: reason instanceof Error ? reason.message : String(reason) }));
+    }
+  }
+
+  function adjustBackgroundCrop(kind: SceneKind) {
+    const preview = values[kind];
+    if (!preview || working) return;
+    const scene = appearance.scenes[kind];
+    setBackgroundCrop({
+      kind,
+      sourcePath: null,
+      preview,
+      value: {
+        focusX: scene.focusX ?? 50,
+        focusY: scene.focusY ?? 50,
+        zoom: scene.zoom ?? 1,
+      },
+    });
+  }
+
+  async function saveBackgroundCrop(value: CropValues) {
+    if (!backgroundCrop) return;
+    const { kind, sourcePath } = backgroundCrop;
     setWorking(kind);
     setErrors((current) => ({ ...current, [kind]: "" }));
     try {
-      await saveBackground(kind, source);
+      if (sourcePath && kind !== "welcome") {
+        await saveBackground(kind as BackgroundKind, sourcePath);
+      }
+      const crop = { focusX: value.focusX, focusY: value.focusY, zoom: value.zoom };
+      await saveAppearance({
+        ...appearance,
+        scenes: {
+          ...appearance.scenes,
+          [kind]: { ...appearance.scenes[kind], ...crop },
+        },
+      });
+      setDraft((current) => ({
+        ...current,
+        scenes: {
+          ...current.scenes,
+          [kind]: { ...current.scenes[kind], ...crop },
+        },
+      }));
+      setSaved(kind);
+      setBackgroundCrop(null);
     } catch (reason) {
       setErrors((current) => ({ ...current, [kind]: reason instanceof Error ? reason.message : String(reason) }));
     } finally {
@@ -161,6 +236,21 @@ export function BackgroundSettingsPage() {
     setErrors((current) => ({ ...current, [kind]: "" }));
     try {
       await saveBackground(kind, null);
+      const crop = { focusX: 50, focusY: 50, zoom: 1 };
+      await saveAppearance({
+        ...appearance,
+        scenes: {
+          ...appearance.scenes,
+          [kind]: { ...appearance.scenes[kind], ...crop },
+        },
+      });
+      setDraft((current) => ({
+        ...current,
+        scenes: {
+          ...current.scenes,
+          [kind]: { ...current.scenes[kind], ...crop },
+        },
+      }));
     } catch (reason) {
       setErrors((current) => ({ ...current, [kind]: reason instanceof Error ? reason.message : String(reason) }));
     } finally {
@@ -182,7 +272,7 @@ export function BackgroundSettingsPage() {
     }
   }
 
-  async function saveScene(kind: BackgroundKind) {
+  async function saveScene(kind: SceneKind) {
     if (working) return;
     setWorking(kind);
     setErrors((current) => ({ ...current, [kind]: "" }));
@@ -289,8 +379,11 @@ export function BackgroundSettingsPage() {
                   {errors[scene.kind] && <span className="scene-error">{errors[scene.kind]}</span>}
                   <footer className="scene-action-groups">
                     <div>
-                      <button className="secondary-button compact" onClick={() => void chooseBackground(scene.kind)} disabled={!desktop || working !== null}>{working === scene.kind ? <LoaderCircle className="spin" size={15} /> : <ImagePlus size={15} />}更换图片</button>
-                      <button className="text-button" onClick={() => void resetBackground(scene.kind)} disabled={!desktop || working !== null}>恢复图片</button>
+                      {scene.managesImage ? <>
+                      <button className="secondary-button compact" onClick={() => void chooseBackground(scene.kind as BackgroundKind)} disabled={!desktop || working !== null}>{working === scene.kind ? <LoaderCircle className="spin" size={15} /> : <ImagePlus size={15} />}更换图片</button>
+                      <button className="secondary-button compact" onClick={() => adjustBackgroundCrop(scene.kind)} disabled={!value || working !== null}><Crop size={15} />调整裁剪</button>
+                      <button className="text-button" onClick={() => void resetBackground(scene.kind as BackgroundKind)} disabled={!desktop || working !== null}>恢复图片</button>
+                      </> : <><span className="scene-image-source">图片来自 Galgame 中标记喜欢的截图</span><button className="secondary-button compact" onClick={() => adjustBackgroundCrop(scene.kind)} disabled={!value || working !== null}><Crop size={15} />调整展示</button></>}
                     </div>
                     <div>
                       <button className="text-button" onClick={() => updateScene(scene.kind, cloneAppearance(DEFAULT_APPEARANCE).scenes[scene.kind])} disabled={working !== null}><RotateCcw size={14} />恢复参数</button>
@@ -314,6 +407,7 @@ export function BackgroundSettingsPage() {
         </div>
       </section>
       {discCrop && <ImageCropDialog image={discCrop.preview} title="调整唱片图片" description="唱片使用正方形构图，拖动并缩放到喜欢的位置。" aspectRatio="1 / 1" value={discCrop.value} onCancel={() => setDiscCrop(null)} onConfirm={(value) => void saveDiscCrop(value)} />}
+      {backgroundCrop && <ImageCropDialog image={backgroundCrop.preview} title={`裁剪${scenes.find((item) => item.kind === backgroundCrop.kind)?.title || "场景"}背景`} description="拖动图片改变视觉焦点，缩放只影响这个场景，不会修改原图。" aspectRatio="16 / 10" value={backgroundCrop.value} onCancel={() => setBackgroundCrop(null)} onConfirm={(value) => void saveBackgroundCrop(value)} />}
     </div>
   );
 }

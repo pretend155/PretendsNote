@@ -1,10 +1,12 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   CalendarCheck,
   Flame,
   Gamepad2,
   Sparkles,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { NoteCard } from "../components/NoteCard";
@@ -15,11 +17,22 @@ import { CroppedImage } from "../components/ImageCropDialog";
 import { addLocalDays, checkInStats, localDateKey } from "../checkin";
 import { NewNoteMenu } from "../components/NewNoteMenu";
 import { sceneVariables } from "../appearance";
+import type { FavoriteGalgameScreenshot } from "../types";
 
 export function HomePage() {
   const navigate = useNavigate();
-  const { background, nickname, appearance } = usePreferences();
-  const { notes, galgames, checkIns, desktop, toggleCheckIn } = useLibrary();
+  const { background, nickname, appearance, reduceMotion } = usePreferences();
+  const { notes, galgames, checkIns, desktop, toggleCheckIn, listFavoriteGalgameScreenshots } = useLibrary();
+  const [favorites, setFavorites] = useState<FavoriteGalgameScreenshot[]>([]);
+  const [slide, setSlide] = useState(0);
+  const [outgoingSlide, setOutgoingSlide] = useState<string | null>(null);
+  const [paused, setPaused] = useState(false);
+  const [now, setNow] = useState(() => new Date());
+  const transitionTimer = useRef<number | null>(null);
+  const activeNotes = useMemo(
+    () => [...notes].sort((left, right) => right.updatedAt - left.updatedAt),
+    [notes],
+  );
   const playing = galgames.find((game) => game.status === "游玩中");
   const today = localDateKey();
   const stats = checkInStats(checkIns, today);
@@ -35,9 +48,42 @@ export function HomePage() {
         month: "long",
         day: "numeric",
         weekday: "long",
-      }).format(new Date()),
-    [],
+      }).format(now),
+    [now],
   );
+  const greeting = now.getHours() >= 5 && now.getHours() < 12 ? "早上好" : now.getHours() < 18 ? "下午好" : "晚上好";
+  const activeFavorite = favorites[slide];
+  const activeSlide = activeFavorite ? convertFileSrc(activeFavorite.path) : background;
+  function showSlide(next: number) {
+    if (!favorites.length) return;
+    const normalized = (next + favorites.length) % favorites.length;
+    if (normalized === slide) return;
+    if (transitionTimer.current !== null) window.clearTimeout(transitionTimer.current);
+    if (!reduceMotion) {
+      setOutgoingSlide(activeSlide);
+      transitionTimer.current = window.setTimeout(() => {
+        setOutgoingSlide(null);
+        transitionTimer.current = null;
+      }, 850);
+    } else {
+      setOutgoingSlide(null);
+    }
+    setSlide(normalized);
+  }
+  useEffect(() => { void listFavoriteGalgameScreenshots().then(setFavorites) }, [listFavoriteGalgameScreenshots]);
+  useEffect(() => { if (!favorites.length) setSlide(0); else setSlide(current => current % favorites.length) }, [favorites.length]);
+  useEffect(() => {
+    if (reduceMotion || paused || favorites.length < 2) return;
+    const timer = window.setInterval(() => showSlide(slide + 1), 7000);
+    return () => window.clearInterval(timer);
+  }, [activeSlide, favorites.length, paused, reduceMotion, slide]);
+  useEffect(() => () => {
+    if (transitionTimer.current !== null) window.clearTimeout(transitionTimer.current);
+  }, []);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
   function checkIn() {
     void toggleCheckIn(today, true);
   }
@@ -50,12 +96,18 @@ export function HomePage() {
       {!desktop && (
         <div className="preview-banner">浏览器视觉预览 · 数据不会保存</div>
       )}
-      <section className="welcome-panel">
+      <section className={`welcome-panel ${activeFavorite ? "has-favorite-slide" : ""}`} style={sceneVariables("", appearance.scenes.welcome)} onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onFocus={() => setPaused(true)} onBlur={() => setPaused(false)} onKeyDown={event => { if (event.key === "ArrowLeft") showSlide(slide - 1); if (event.key === "ArrowRight") showSlide(slide + 1) }}>
+        <div className="welcome-slide-stage" aria-hidden="true">
+          {outgoingSlide && <div className="welcome-slide-layer outgoing" style={{ backgroundImage: `url(${outgoingSlide})` }} />}
+          <div key={activeSlide} className={`welcome-slide-layer ${outgoingSlide ? "incoming" : "current"}`} style={{ backgroundImage: `url(${activeSlide})` }} />
+          <div className="welcome-scene-mask" />
+          <div className="welcome-readability-gradient" />
+        </div>
         <div className="welcome-copy">
           <p className="eyebrow">
             <Sparkles size={15} /> {dateText}
           </p>
-          <h1>早上好，{nickname}</h1>
+          <h1>{greeting}，{nickname}</h1>
           <p className="welcome-quote">“今天也留下一点值得记住的东西。”</p>
           <div className="welcome-actions">
             <NewNoteMenu />
@@ -70,6 +122,7 @@ export function HomePage() {
           </div>
         </div>
         <div className="welcome-air" aria-hidden="true" />
+        {favorites.length > 1 && <><button className="welcome-slide-arrow previous" onClick={() => showSlide(slide - 1)} aria-label="上一张收藏截图"><ChevronLeft size={20} /></button><button className="welcome-slide-arrow next" onClick={() => showSlide(slide + 1)} aria-label="下一张收藏截图"><ChevronRight size={20} /></button></>}
       </section>
       <section className="dashboard-row">
         <article
@@ -166,9 +219,9 @@ export function HomePage() {
             查看全部 <ArrowRight size={16} />
           </button>
         </header>
-        {notes.length ? (
+        {activeNotes.length ? (
           <div className="note-grid home-note-grid">
-            {notes.slice(0, 3).map((note, index) => (
+            {activeNotes.slice(0, 3).map((note, index) => (
               <NoteCard key={note.id} note={note} index={index} />
             ))}
           </div>

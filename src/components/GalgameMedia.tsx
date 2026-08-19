@@ -26,6 +26,7 @@ export type ScreenshotDraft = {
   path?: string
   sourcePath?: string
   preview: string
+  favorite: boolean
 }
 
 type SharedProps = {
@@ -72,8 +73,8 @@ export function CharacterPanel({ characters, onChange, editing, onDirty, onError
   })}</div>{cropTarget && <ImageCropDialog image={cropTarget.image} title="调整角色图片" description="使用与笔记封面一致的 16:9 构图" aspectRatio="16 / 9" value={cropTarget.value} onCancel={() => setCropTarget(null)} onConfirm={value => { update(cropTarget.clientId, { avatarSourcePath: cropTarget.sourcePath || characters.find(item => item.clientId === cropTarget.clientId)?.avatarSourcePath, avatarPreview: cropTarget.sourcePath ? cropTarget.image : characters.find(item => item.clientId === cropTarget.clientId)?.avatarPreview, avatarFocusX: value.focusX, avatarFocusY: value.focusY, avatarZoom: value.zoom }); setCropTarget(null) }} />}</>
 }
 
-export function ScreenshotPanel({ screenshots, onChange, editing, onDirty, onError }: SharedProps & { screenshots: ScreenshotDraft[]; onChange: (value: ScreenshotDraft[]) => void }) {
-  const { desktop, previewLocalImage } = useLibrary()
+export function ScreenshotPanel({ galgameId, screenshots, onChange, editing, onDirty, onError }: SharedProps & { galgameId?: string; screenshots: ScreenshotDraft[]; onChange: (value: ScreenshotDraft[]) => void }) {
+  const { desktop, previewLocalImage, setGalgameScreenshotFavorite } = useLibrary()
   const [lightbox, setLightbox] = useState<number | null>(null)
 
   useEffect(() => {
@@ -94,11 +95,20 @@ export function ScreenshotPanel({ screenshots, onChange, editing, onDirty, onErr
     if (!paths.length) return
     try {
       const previews = await Promise.all(paths.map(path => previewLocalImage(path)))
-      onChange([...screenshots, ...paths.map((path, index) => ({ clientId: newClientId(), sourcePath: path, preview: previews[index] }))]); onDirty()
+      onChange([...screenshots, ...paths.map((path, index) => ({ clientId: newClientId(), sourcePath: path, preview: previews[index], favorite: false }))]); onDirty()
+    } catch (reason) { onError(reason instanceof Error ? reason.message : String(reason)) }
+  }
+
+  async function toggleFavorite(screenshot: ScreenshotDraft) {
+    if (!galgameId || !screenshot.id) return
+    try {
+      const next = !screenshot.favorite
+      await setGalgameScreenshotFavorite(galgameId, screenshot.id, next)
+      onChange(screenshots.map(item => item.clientId === screenshot.clientId ? { ...item, favorite: next } : item))
     } catch (reason) { onError(reason instanceof Error ? reason.message : String(reason)) }
   }
 
   if (!editing && screenshots.length === 0) return <section className="galgame-feature-empty"><ImageIcon size={28} /><h2>还没有游戏截图</h2><p>编辑档案后，可以一次选择多张截图加入收藏。</p></section>
 
-  return <><header className="content-heading"><div><p>Gallery</p><h2>游戏截图 <small>{screenshots.length}</small></h2></div>{editing && <button className="secondary-button compact" onClick={addScreenshots}><Plus size={15} />添加截图</button>}</header><div className="screenshot-grid">{screenshots.map((screenshot, index) => <div className="screenshot-item" key={screenshot.clientId}><button onClick={() => !editing && setLightbox(index)} aria-label={editing ? `截图 ${index + 1}` : `查看截图 ${index + 1}`}><img src={screenshot.preview || (screenshot.path ? convertFileSrc(screenshot.path) : '')} alt={`游戏截图 ${index + 1}`} /></button>{editing && <button className="screenshot-remove" title="只取消引用，本地截图文件会保留" onClick={() => { onChange(screenshots.filter(item => item.clientId !== screenshot.clientId)); onDirty() }}><Trash2 size={14} />移除</button>}</div>)}</div>{lightbox !== null && screenshots[lightbox] && <div className="screenshot-lightbox" role="dialog" aria-modal="true" aria-label="游戏截图灯箱" onMouseDown={event => { if (event.target === event.currentTarget) setLightbox(null) }}><button className="lightbox-close" onClick={() => setLightbox(null)} aria-label="关闭灯箱"><X size={21} /></button><button className="lightbox-arrow previous" onClick={() => setLightbox((lightbox - 1 + screenshots.length) % screenshots.length)} aria-label="上一张"><ChevronLeft size={28} /></button><figure><img src={screenshots[lightbox].preview || convertFileSrc(screenshots[lightbox].path || '')} alt={`游戏截图 ${lightbox + 1}`} /><figcaption>{lightbox + 1} / {screenshots.length}</figcaption></figure><button className="lightbox-arrow next" onClick={() => setLightbox((lightbox + 1) % screenshots.length)} aria-label="下一张"><ChevronRight size={28} /></button></div>}</>
+  return <><header className="content-heading"><div><p>Gallery</p><h2>游戏截图 <small>{screenshots.length}</small></h2></div>{editing && <button className="secondary-button compact" onClick={addScreenshots}><Plus size={15} />添加截图</button>}</header><div className="screenshot-grid">{screenshots.map((screenshot, index) => <div className="screenshot-item" key={screenshot.clientId}><button onClick={() => !editing && setLightbox(index)} aria-label={editing ? `截图 ${index + 1}` : `查看截图 ${index + 1}`}><img src={screenshot.preview || (screenshot.path ? convertFileSrc(screenshot.path) : '')} alt={`游戏截图 ${index + 1}`} /></button>{!editing && screenshot.id && <button className={`screenshot-favorite ${screenshot.favorite ? 'active' : ''}`} onClick={() => void toggleFavorite(screenshot)} aria-label={screenshot.favorite ? '取消喜欢' : '喜欢'} title={screenshot.favorite ? '取消喜欢' : '喜欢'}><Heart size={17} fill={screenshot.favorite ? 'currentColor' : 'none'} /></button>}{editing && <button className="screenshot-remove" title="只取消引用，本地截图文件会保留" onClick={() => { onChange(screenshots.filter(item => item.clientId !== screenshot.clientId)); onDirty() }}><Trash2 size={14} />移除</button>}</div>)}</div>{lightbox !== null && screenshots[lightbox] && <div className="screenshot-lightbox" role="dialog" aria-modal="true" aria-label="游戏截图灯箱" onMouseDown={event => { if (event.target === event.currentTarget) setLightbox(null) }}><button className="lightbox-close" onClick={() => setLightbox(null)} aria-label="关闭灯箱"><X size={21} /></button><button className={`lightbox-favorite ${screenshots[lightbox].favorite ? 'active' : ''}`} onClick={() => void toggleFavorite(screenshots[lightbox])} aria-label={screenshots[lightbox].favorite ? '取消喜欢' : '喜欢'}><Heart size={20} fill={screenshots[lightbox].favorite ? 'currentColor' : 'none'} /></button><button className="lightbox-arrow previous" onClick={() => setLightbox((lightbox - 1 + screenshots.length) % screenshots.length)} aria-label="上一张"><ChevronLeft size={28} /></button><figure><img src={screenshots[lightbox].preview || convertFileSrc(screenshots[lightbox].path || '')} alt={`游戏截图 ${lightbox + 1}`} /></figure><button className="lightbox-arrow next" onClick={() => setLightbox((lightbox + 1) % screenshots.length)} aria-label="下一张"><ChevronRight size={28} /></button></div>}</>
 }

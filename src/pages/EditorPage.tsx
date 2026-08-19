@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { ArrowDown, ArrowLeft, ArrowUp, Bold, CaseSensitive, Check, Code2, Copy, Eye, FileWarning, Image, ImagePlus, Italic, Link, LoaderCircle, Maximize2, MoreHorizontal, PanelLeft, Quote, RotateCcw, Save, Search, Trash2, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { ArrowDown, ArrowLeft, ArrowUp, Bold, CaseSensitive, Check, Code2, Copy, Eye, FileWarning, Heading1, Heading2, Heading3, Image, ImagePlus, Italic, Link, List, ListChecks, ListOrdered, LoaderCircle, Maximize2, MoreHorizontal, PanelLeft, Quote, RotateCcw, Save, Search, Strikethrough, Table2, Trash2, X } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useLibrary } from '../library'
 import { open } from '@tauri-apps/plugin-dialog'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import type { NoteDiskSnapshot, NoteDocument } from '../types'
+import { insertMarkdownBlock, prefixMarkdownLines, wrapMarkdown, type EditorSelection } from '../editorFormatting'
 
 type EditorMode = 'edit' | 'split' | 'preview'
 type SaveState = 'saved' | 'editing' | 'saving' | 'error' | 'preview' | 'external' | 'disk-error'
@@ -14,7 +15,9 @@ type SaveState = 'saved' | 'editing' | 'saving' | 'error' | 'preview' | 'externa
 export function EditorPage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
-  const { createNote, getNote, getNoteDiskSnapshot, acceptExternalNote, saveNote, moveNote, attachImage, setCover, updateCoverCrop, clearCover, moveNoteToTrash, notes, organization, desktop } = useLibrary()
+  const location = useLocation()
+  const returnTo = (location.state as { returnTo?: string } | null)?.returnTo || '/notes'
+  const { createNote, getNote, getNoteDiskSnapshot, acceptExternalNote, saveNote, moveNote, attachImage, attachClipboardImage, setCover, updateCoverCrop, clearCover, moveNoteToTrash, notes, organization, desktop } = useLibrary()
   const [documentId, setDocumentId] = useState('')
   const [relativePath, setRelativePath] = useState('')
   const [assetBasePath, setAssetBasePath] = useState('')
@@ -38,6 +41,8 @@ export function EditorPage() {
   const [loadError, setLoadError] = useState('')
   const [imageError, setImageError] = useState('')
   const [attachingImage, setAttachingImage] = useState(false)
+  const [formatMenuOpen, setFormatMenuOpen] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
   const [coverOpen, setCoverOpen] = useState(false)
   const [coverPath, setCoverPath] = useState<string | null>(null)
   const [hasManualCover, setHasManualCover] = useState(false)
@@ -75,6 +80,8 @@ export function EditorPage() {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const findInputRef = useRef<HTMLInputElement>(null)
   const previewArticleRef = useRef<HTMLElement>(null)
+  const previewPaneRef = useRef<HTMLElement>(null)
+  const editorSelection = useRef<EditorSelection>({ start: 0, end: 0 })
   const dragStart = useRef<{ x: number; y: number; focusX: number; focusY: number } | null>(null)
   const coverSnapshot = useRef<{ focusX: number; focusY: number; zoom: number } | null>(null)
   const workspaceRef = useRef<HTMLDivElement>(null)
@@ -87,7 +94,7 @@ export function EditorPage() {
       if (creating.current) return
       creating.current = true
       void createNote({ title: '未命名笔记', content: '# 未命名笔记\n\n从这里开始记录……' }).then(note => {
-        navigate(`/editor/${note.id}`, { replace: true })
+        navigate(`/editor/${note.id}`, { replace: true, state: { returnTo } })
       }).catch(reason => { setLoadError(String(reason)); setLoading(false); creating.current = false })
       return () => { active = false }
     }
@@ -209,9 +216,21 @@ export function EditorPage() {
       const command = (event as CustomEvent<{ command?: string }>).detail?.command
       if (command === 'save') void persist(currentVersion.current)
       else if (command === 'find') { setFindOpen(true); requestAnimationFrame(() => findInputRef.current?.select()) }
-      else if (command === 'bold') insert('**')
-      else if (command === 'italic') insert('*')
-      else if (command === 'link') insert('[', '](https://)')
+      else if (command === 'bold') formatWrap('**')
+      else if (command === 'italic') formatWrap('*')
+      else if (command === 'strikethrough') formatWrap('~~')
+      else if (command === 'inlineCode') formatWrap('`')
+      else if (command === 'link') formatWrap('[', '](https://)', '链接文字')
+      else if (command === 'heading1') formatPrefix('# ')
+      else if (command === 'heading2') formatPrefix('## ')
+      else if (command === 'heading3') formatPrefix('### ')
+      else if (command === 'quote') formatPrefix('> ')
+      else if (command === 'bulletList') formatPrefix('- ')
+      else if (command === 'orderedList') formatPrefix('1. ')
+      else if (command === 'taskList') formatPrefix('- [ ] ')
+      else if (command === 'codeBlock') formatBlock('```\n代码\n```')
+      else if (command === 'horizontalRule') formatBlock('---')
+      else if (command === 'table') formatBlock('| 列 1 | 列 2 |\n| --- | --- |\n| 内容 | 内容 |')
       else if (command === 'mode-edit') setMode('edit')
       else if (command === 'mode-split') setMode('split')
       else if (command === 'mode-preview') setMode('preview')
@@ -227,14 +246,85 @@ export function EditorPage() {
 
   function markEdited() { currentVersion.current += 1; setEditVersion(currentVersion.current); setSaveState(desktop ? (diskBlocked.current ? 'disk-error' : 'editing') : 'preview') }
   function updateContent(value: string) { setContent(value); markEdited() }
-  function insert(before: string, after = before) {
+  function rememberSelection() {
     const input = textareaRef.current
-    if (!input) return
-    const start = input.selectionStart, end = input.selectionEnd
-    const selection = content.slice(start, end) || '文字'
-    updateContent(`${content.slice(0, start)}${before}${selection}${after}${content.slice(end)}`)
-    requestAnimationFrame(() => input.focus())
+    if (input) editorSelection.current = { start: input.selectionStart, end: input.selectionEnd }
   }
+
+  function applyFormat(result: { value: string; selection: EditorSelection }) {
+    const input = textareaRef.current
+    const scrollTop = input?.scrollTop || 0
+    updateContent(result.value)
+    editorSelection.current = result.selection
+    requestAnimationFrame(() => {
+      input?.focus({ preventScroll: true })
+      input?.setSelectionRange(result.selection.start, result.selection.end)
+      if (input) input.scrollTop = scrollTop
+    })
+  }
+
+  function formatWrap(before: string, after = before, placeholder = '文字') {
+    applyFormat(wrapMarkdown(currentContent.current, editorSelection.current, before, after, placeholder))
+  }
+
+  function formatPrefix(prefix: string) {
+    applyFormat(prefixMarkdownLines(currentContent.current, editorSelection.current, prefix))
+  }
+
+  function formatBlock(block: string) {
+    applyFormat(insertMarkdownBlock(currentContent.current, editorSelection.current, block))
+  }
+
+  function formatButton(action: () => void) {
+    return { onMouseDown: (event: React.MouseEvent<HTMLButtonElement>) => { event.preventDefault(); rememberSelection(); action() } }
+  }
+
+  async function copyText(value: string) {
+    await navigator.clipboard.writeText(value)
+    setMoreOpen(false)
+  }
+
+  async function duplicateNote() {
+    if (!documentId) return
+    const copyTitle = `${title.trim() || '未命名笔记'}（副本）`
+    const copy = await createNote({ title: copyTitle, notebook, category, content: '' })
+    let copyContent = content
+    const paths = Array.from(new Set(Array.from(content.matchAll(/assets\/[^\s)]+/g), match => match[0])))
+    for (const path of paths) {
+      const source = `${assetBasePath}\\${path.slice('assets/'.length).replaceAll('/', '\\')}`
+      const attachment = await attachImage(copy.id, source)
+      copyContent = copyContent.replaceAll(path, attachment.markdownPath)
+    }
+    await saveNote(copy.id, copyTitle, copyContent, tags)
+    setMoreOpen(false)
+    navigate(`/editor/${copy.id}`, { state: { returnTo } })
+  }
+
+  useEffect(() => {
+    if (mode !== 'split' || !editVersion) return
+    const input = textareaRef.current
+    const pane = previewPaneRef.current
+    const article = previewArticleRef.current
+    if (!input || !pane || !article) return
+    const position = input.selectionStart
+    const ratio = content.length ? position / content.length : 0
+    const maximum = Math.max(0, pane.scrollHeight - pane.clientHeight)
+    pane.scrollTo({ top: maximum * ratio, behavior: 'smooth' })
+  }, [content, editVersion, mode])
+
+  useEffect(() => {
+    function closeMenus(event: MouseEvent) {
+      const target = event.target as HTMLElement
+      if (!target.closest('.format-more')) setFormatMenuOpen(false)
+      if (!target.closest('.editor-more')) setMoreOpen(false)
+    }
+    function escapeMenus(event: KeyboardEvent) {
+      if (event.key === 'Escape') { setFormatMenuOpen(false); setMoreOpen(false) }
+    }
+    window.addEventListener('mousedown', closeMenus)
+    window.addEventListener('keydown', escapeMenus)
+    return () => { window.removeEventListener('mousedown', closeMenus); window.removeEventListener('keydown', escapeMenus) }
+  }, [])
 
   function insertText(value: string) {
     const input = textareaRef.current
@@ -242,6 +332,36 @@ export function EditorPage() {
     const end = input?.selectionEnd ?? content.length
     updateContent(`${content.slice(0, start)}${value}${content.slice(end)}`)
     requestAnimationFrame(() => input?.focus())
+  }
+
+  function insertTextAt(value: string, start: number, end: number) {
+    const source = currentContent.current
+    updateContent(`${source.slice(0, start)}${value}${source.slice(end)}`)
+    requestAnimationFrame(() => {
+      const input = textareaRef.current
+      input?.focus()
+      input?.setSelectionRange(start + value.length, start + value.length)
+    })
+  }
+
+  async function pasteImage(event: ReactClipboardEvent<HTMLTextAreaElement>) {
+    if (!desktop || !documentId || attachingImage) return
+    const image = Array.from(event.clipboardData.items).find(item => item.kind === 'file' && item.type.startsWith('image/'))?.getAsFile()
+    if (!image) return
+    event.preventDefault()
+    const start = event.currentTarget.selectionStart
+    const end = event.currentTarget.selectionEnd
+    setAttachingImage(true)
+    setImageError('')
+    try {
+      const bytes = Array.from(new Uint8Array(await image.arrayBuffer()))
+      const attachment = await attachClipboardImage(documentId, bytes, image.type)
+      insertTextAt(`![截图](${attachment.markdownPath})`, start, end)
+    } catch (reason) {
+      setImageError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setAttachingImage(false)
+    }
   }
 
   function addTag() {
@@ -458,7 +578,7 @@ export function EditorPage() {
     try {
       if (currentVersion.current > lastSavedVersion.current) await saveNote(documentId, title.trim() || '未命名笔记', content, tags)
       await moveNoteToTrash(documentId)
-      navigate('/notes', { replace: true })
+      navigate(returnTo, { replace: true })
     } catch (reason) {
       setDeleteError(reason instanceof Error ? reason.message : String(reason))
       setDeleting(false)
@@ -497,16 +617,30 @@ export function EditorPage() {
   }
 
   if (loading) return <div className="editor-loading"><LoaderCircle className="spin" size={22} />正在打开笔记…</div>
-  if (loadError) return <div className="editor-loading error"><p>无法打开笔记：{loadError}</p><button className="secondary-button" onClick={() => navigate('/notes')}>返回笔记列表</button></div>
+  if (loadError) return <div className="editor-loading error"><p>无法打开笔记：{loadError}</p><button className="secondary-button" onClick={() => navigate(returnTo)}>返回笔记列表</button></div>
   const saveText = { saved: '已保存', editing: '等待保存', saving: '正在保存…', error: '保存失败', preview: '预览模式·不保存', external: '已载入外部修改', 'disk-error': '外部文件不可读取' }[saveState]
 
   return <div className={`editor-page ${focus ? 'focus-mode' : ''} ${findOpen ? 'has-find' : ''}`}>
     <button className="editor-trash-action" type="button" onClick={() => { setDeleteError(''); setDeleteOpen(true) }} disabled={!desktop} title="移到回收站"><Trash2 size={15} />删除笔记</button>
     {deleteOpen && <div className="confirm-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !deleting) setDeleteOpen(false) }}><section className="delete-confirm" role="alertdialog" aria-modal="true" aria-label="确认将笔记移到回收站"><span className="delete-confirm-icon"><Trash2 size={20} /></span><p>Move to trash</p><h2>将《{title || '未命名笔记'}》移到回收站？</h2><div className="delete-confirm-copy">尚未保存的正文会先保存，然后正文、附件和封面一起移动。30 天内可以恢复。</div>{deleteError && <p className="scene-error">{deleteError}</p>}<footer><button className="secondary-button" onClick={() => setDeleteOpen(false)} disabled={deleting}>取消</button><button className="danger-button" onClick={confirmDelete} disabled={deleting}>{deleting ? <LoaderCircle className="spin" size={16} /> : <Trash2 size={16} />}移到回收站</button></footer></section></div>}
-    <header className="editor-header"><button className="icon-text-button" onClick={() => navigate('/notes')}><ArrowLeft size={17} />返回</button><div className="document-title"><label className="title-field"><span># 标题</span><input value={title} onChange={event => { setTitle(event.target.value); markEdited() }} placeholder="输入笔记标题" aria-label="笔记标题" /></label><div className="document-meta"><div className="location-selectors"><select value={locationNotebook} onChange={event => changeLocationNotebook(event.target.value)} aria-label="选择笔记本">{notebookOptions.map(item => <option key={item} value={item}>{item}</option>)}<option value="__new__">＋ 新建笔记本…</option></select>{locationNotebook === '__new__' && <input value={newNotebook} onChange={event => setNewNotebook(event.target.value)} placeholder="新笔记本名称" aria-label="新笔记本名称" />}<span>/</span><select value={locationCategory} onChange={event => { setLocationCategory(event.target.value); setLocationError('') }} aria-label="选择分类">{categoryOptions.map(item => <option key={item} value={item}>{item}</option>)}<option value="__new__">＋ 新建分类…</option></select>{locationCategory === '__new__' && <input value={newCategory} onChange={event => setNewCategory(event.target.value)} placeholder="新分类名称" aria-label="新分类名称" />}<button className="location-apply" disabled={!locationChanged || locationWorking} onClick={() => setLocationConfirmOpen(true)}><Check size={12} />应用位置</button></div>{tags.map(tag => <button type="button" className="editable-tag" key={tag} onClick={() => removeTag(tag)} title="点击移除标签">#{tag} ×</button>)}<input className="tag-input" value={newTag} onChange={event => setNewTag(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addTag() } }} onBlur={addTag} placeholder="+ 标签" aria-label="添加标签" /><small>{diskIssue || (desktop ? '正文、标题与标签自动保存' : '浏览器预览不会保存')}</small></div></div><div className="editor-head-actions"><span className={`save-state ${saveState}`} title={diskIssue || undefined}>{saveState === 'disk-error' ? <FileWarning size={14} /> : <Save size={14} />}{saveText}</span><button className="secondary-button compact" onClick={openCoverPanel} disabled={!desktop}>封面</button><button className="icon-button" aria-label="更多"><MoreHorizontal size={18} /></button></div></header>
-    <div className="editor-toolbar"><div className="format-tools"><button onClick={() => insert('**')} aria-label="粗体"><Bold size={16} /></button><button onClick={() => insert('*')} aria-label="斜体"><Italic size={16} /></button><span className="tool-divider" /><button onClick={() => insert('## ', '')}>H2</button><button onClick={() => insert('> ', '')}><Quote size={16} /></button><button onClick={() => insert('`')}><Code2 size={16} /></button><button onClick={() => insert('[', '](https://)')}><Link size={16} /></button><button onClick={chooseImage} disabled={!desktop || attachingImage} title={desktop ? '选择本地图片并复制到笔记 assets 目录' : '桌面测试版中可插入本地图片'} aria-label="插入本地图片">{attachingImage ? <LoaderCircle className="spin" size={16} /> : <Image size={16} />}</button>{imageError && <span className="toolbar-error" title={imageError}>图片插入失败</span>}</div><div className="editor-view-tools"><div className="segmented"><button className={mode === 'edit' ? 'active' : ''} onClick={() => setMode('edit')}><PanelLeft size={15} />编辑</button><button className={mode === 'split' ? 'active' : ''} onClick={() => setMode('split')}>分栏</button><button className={mode === 'preview' ? 'active' : ''} onClick={() => setMode('preview')}><Eye size={15} />预览</button></div><button className={`icon-button ${focus ? 'active' : ''}`} onClick={() => setFocus(value => !value)} aria-label="专注模式"><Maximize2 size={16} /></button></div></div>
+    <header className="editor-header"><button className="icon-text-button" onClick={() => navigate(returnTo)}><ArrowLeft size={17} />返回</button><div className="document-title"><label className="title-field"><span># 标题</span><input value={title} onChange={event => { setTitle(event.target.value); markEdited() }} placeholder="输入笔记标题" aria-label="笔记标题" /></label><div className="document-meta"><div className="location-selectors"><select value={locationNotebook} onChange={event => changeLocationNotebook(event.target.value)} aria-label="选择笔记本">{notebookOptions.map(item => <option key={item} value={item}>{item}</option>)}<option value="__new__">＋ 新建笔记本…</option></select>{locationNotebook === '__new__' && <input value={newNotebook} onChange={event => setNewNotebook(event.target.value)} placeholder="新笔记本名称" aria-label="新笔记本名称" />}<span>/</span><select value={locationCategory} onChange={event => { setLocationCategory(event.target.value); setLocationError('') }} aria-label="选择分类">{categoryOptions.map(item => <option key={item} value={item}>{item}</option>)}<option value="__new__">＋ 新建分类…</option></select>{locationCategory === '__new__' && <input value={newCategory} onChange={event => setNewCategory(event.target.value)} placeholder="新分类名称" aria-label="新分类名称" />}<button className="location-apply" disabled={!locationChanged || locationWorking} onClick={() => setLocationConfirmOpen(true)}><Check size={12} />应用位置</button></div>{tags.map(tag => <button type="button" className="editable-tag" key={tag} onClick={() => removeTag(tag)} title="点击移除标签">#{tag} ×</button>)}<input className="tag-input" value={newTag} onChange={event => setNewTag(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addTag() } }} onBlur={addTag} placeholder="+ 标签" aria-label="添加标签" /><small>{diskIssue || (desktop ? '正文、标题与标签自动保存' : '浏览器预览不会保存')}</small></div></div><div className="editor-head-actions"><span className={`save-state ${saveState}`} title={diskIssue || undefined}>{saveState === 'disk-error' ? <FileWarning size={14} /> : <Save size={14} />}{saveText}</span><button className="secondary-button compact" onClick={openCoverPanel} disabled={!desktop}>封面</button><div className="editor-more"><button className="icon-button" aria-label="更多" aria-expanded={moreOpen} onClick={() => setMoreOpen(value => !value)}><MoreHorizontal size={18} /></button>{moreOpen && <div className="editor-more-menu"><button onClick={() => void persist(currentVersion.current)}><Save size={14} />立即保存</button><button onClick={() => void copyText(content)}><Copy size={14} />复制 Markdown 正文</button><button onClick={() => void copyText(relativePath)}><Link size={14} />复制笔记路径</button><button onClick={() => void duplicateNote()}><Copy size={14} />创建笔记副本</button><button className="danger" onClick={() => { setMoreOpen(false); setDeleteOpen(true) }}><Trash2 size={14} />移到回收站</button></div>}</div></div></header>
+    <div className="editor-toolbar"><div className="format-tools">
+      <button {...formatButton(() => formatWrap('**'))} title="粗体 Ctrl+B" aria-label="粗体"><Bold size={16} /></button>
+      <button {...formatButton(() => formatWrap('*'))} title="斜体 Ctrl+I" aria-label="斜体"><Italic size={16} /></button>
+      <button {...formatButton(() => formatWrap('~~'))} title="删除线 Ctrl+Shift+X" aria-label="删除线"><Strikethrough size={16} /></button><span className="tool-divider" />
+      <button {...formatButton(() => formatPrefix('## '))} title="二级标题 Ctrl+Alt+2"><Heading2 size={16} /></button>
+      <button {...formatButton(() => formatPrefix('> '))} title="引用 Ctrl+Shift+." aria-label="引用"><Quote size={16} /></button>
+      <button {...formatButton(() => formatWrap('`'))} title="行内代码 Ctrl+Alt+C" aria-label="行内代码"><Code2 size={16} /></button>
+      <button {...formatButton(() => formatWrap('[', '](https://)', '链接文字'))} title="链接 Ctrl+K" aria-label="链接"><Link size={16} /></button>
+      <button onClick={chooseImage} disabled={!desktop || attachingImage} title="插入本地图片" aria-label="插入本地图片">{attachingImage ? <LoaderCircle className="spin" size={16} /> : <Image size={16} />}</button>
+      <div className="format-more"><button onMouseDown={event => { event.preventDefault(); rememberSelection(); setFormatMenuOpen(value => !value) }} aria-expanded={formatMenuOpen} title="更多 Markdown 格式"><MoreHorizontal size={16} /></button>{formatMenuOpen && <div className="format-menu">
+        <button {...formatButton(() => formatPrefix('# '))}><Heading1 size={14} />一级标题</button><button {...formatButton(() => formatPrefix('### '))}><Heading3 size={14} />三级标题</button>
+        <button {...formatButton(() => formatPrefix('- '))}><List size={14} />无序列表</button><button {...formatButton(() => formatPrefix('1. '))}><ListOrdered size={14} />有序列表</button><button {...formatButton(() => formatPrefix('- [ ] '))}><ListChecks size={14} />任务列表</button>
+        <button {...formatButton(() => formatBlock('```\n代码\n```'))}><Code2 size={14} />代码块</button><button {...formatButton(() => formatBlock('---'))}>— 分隔线</button><button {...formatButton(() => formatBlock('| 列 1 | 列 2 |\n| --- | --- |\n| 内容 | 内容 |'))}><Table2 size={14} />表格</button>
+      </div>}</div>{imageError && <span className="toolbar-error" title={imageError}>图片插入失败</span>}
+    </div><div className="editor-view-tools"><div className="segmented"><button className={mode === 'edit' ? 'active' : ''} onClick={() => setMode('edit')}><PanelLeft size={15} />编辑</button><button className={mode === 'split' ? 'active' : ''} onClick={() => setMode('split')}>分栏</button><button className={mode === 'preview' ? 'active' : ''} onClick={() => setMode('preview')}><Eye size={15} />预览</button></div><button className={`icon-button ${focus ? 'active' : ''}`} onClick={() => setFocus(value => !value)} aria-label="专注模式"><Maximize2 size={16} /></button></div></div>
     {findOpen && <div className="editor-findbar"><Search size={15} /><input ref={findInputRef} value={findQuery} onChange={event => setFindQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); stepFind(event.shiftKey ? -1 : 1) } if (event.key === 'Escape') { event.preventDefault(); setFindOpen(false) } }} placeholder="查找当前笔记…" aria-label="查找当前笔记" /><span>{findMatches.length ? `${Math.min(findIndex + 1, findMatches.length)} / ${findMatches.length}` : '0 / 0'}</span><button className={findCaseSensitive ? 'active' : ''} onClick={() => setFindCaseSensitive(value => !value)} title="区分大小写" aria-label="区分大小写"><CaseSensitive size={17} /></button><button onClick={() => stepFind(-1)} disabled={!findMatches.length} aria-label="上一个匹配"><ArrowUp size={16} /></button><button onClick={() => stepFind(1)} disabled={!findMatches.length} aria-label="下一个匹配"><ArrowDown size={16} /></button><button onClick={() => setFindOpen(false)} aria-label="关闭查找"><X size={16} /></button></div>}
-    <div ref={workspaceRef} className={`editor-workspace mode-${mode}`} style={mode === 'split' ? { gridTemplateColumns: `${splitPercent}% 6px minmax(0, 1fr)` } : undefined}>{mode !== 'preview' && <section className="source-pane"><div className="pane-label">Markdown</div><textarea ref={textareaRef} value={content} onChange={event => updateContent(event.target.value)} spellCheck={false} /></section>}{mode === 'split' && <div className="editor-resizer" role="separator" aria-label="调整编辑与预览宽度" aria-orientation="vertical" aria-valuemin={25} aria-valuemax={75} aria-valuenow={Math.round(splitPercent)} tabIndex={0} onPointerDown={event => event.currentTarget.setPointerCapture(event.pointerId)} onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) dragSplit(event) }} onPointerUp={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId) }} onPointerCancel={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId) }} onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); setSplitPercent(current => Math.max(25, Math.min(75, current + (event.key === 'ArrowLeft' ? -2 : 2)))) } }}><i /></div>}{mode !== 'edit' && <section className="preview-pane"><div className="pane-label">实时预览</div><article ref={previewArticleRef} className="markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]} components={{ img: ({ src, alt }) => <img src={imageSource(src)} alt={alt || ''} /> }}>{content}</ReactMarkdown></article></section>}</div>
+    <div ref={workspaceRef} className={`editor-workspace mode-${mode}`} style={mode === 'split' ? { gridTemplateColumns: `${splitPercent}% 6px minmax(0, 1fr)` } : undefined}>{mode !== 'preview' && <section className="source-pane"><div className="pane-label">Markdown</div><textarea ref={textareaRef} value={content} onChange={event => { editorSelection.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd }; updateContent(event.target.value) }} onSelect={rememberSelection} onKeyUp={rememberSelection} onClick={rememberSelection} onPaste={pasteImage} spellCheck={false} /></section>}{mode === 'split' && <div className="editor-resizer" role="separator" aria-label="调整编辑与预览宽度" aria-orientation="vertical" aria-valuemin={25} aria-valuemax={75} aria-valuenow={Math.round(splitPercent)} tabIndex={0} onPointerDown={event => event.currentTarget.setPointerCapture(event.pointerId)} onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) dragSplit(event) }} onPointerUp={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId) }} onPointerCancel={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId) }} onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); setSplitPercent(current => Math.max(25, Math.min(75, current + (event.key === 'ArrowLeft' ? -2 : 2)))) } }}><i /></div>}{mode !== 'edit' && <section ref={previewPaneRef} className="preview-pane"><div className="pane-label">实时预览</div><article ref={previewArticleRef} className="markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]} components={{ img: ({ src, alt }) => <img src={imageSource(src)} alt={alt || ''} /> }}>{content}</ReactMarkdown></article></section>}</div>
     <footer className="editor-status"><span>{relativePath}</span><div><span>UTF-8</span><span>Markdown</span><span>{content.length} 字符</span></div></footer>
     {externalConflict && <div className="external-conflict-backdrop"><section className="external-conflict-modal" role="alertdialog" aria-modal="true" aria-label="外部修改冲突"><span className="external-conflict-icon"><FileWarning size={23} /></span><p>External edit conflict</p><h2>检测到外部修改</h2><div className="external-conflict-copy">这篇笔记的 <code>note.md</code> 已被其他程序修改，而 Pretend's Note 中还有尚未保存的内容。选择处理方式前，自动保存已暂停。</div><div className="external-conflict-time">外部文件修改时间：{new Date(externalConflict.modifiedAt).toLocaleString('zh-CN')}</div>{conflictError && <p className="scene-error">{conflictError}</p>}<footer><button className="primary-button" onClick={() => void resolveExternalConflict('keep')} disabled={conflictWorking}>{conflictWorking ? <LoaderCircle className="spin" size={16} /> : <Save size={16} />}保留当前版本</button><button className="danger-outline-button" onClick={() => void resolveExternalConflict('load')} disabled={conflictWorking}><RotateCcw size={16} />载入外部版本</button><button className="secondary-button recommended-copy" onClick={() => void resolveExternalConflict('copy')} disabled={conflictWorking}><Copy size={16} /><span>当前内容另存副本<small>保存在同一笔记本与分类</small></span></button></footer></section></div>}
     {coverOpen && <div className="cover-modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !coverWorking) closeCoverPanel() }}><section className="cover-modal" role="dialog" aria-modal="true" aria-label="调整笔记封面"><header><div><p>Cover crop</p><h2>调整笔记封面</h2></div><button className="icon-button" onClick={() => closeCoverPanel()} aria-label="关闭" disabled={coverWorking}><X size={17} /></button></header>{coverPath ? <div className={`cover-crop-stage ${hasManualCover ? 'draggable' : ''}`} onPointerDown={event => { if (!hasManualCover) return; dragStart.current = { x: event.clientX, y: event.clientY, focusX: coverFocusX, focusY: coverFocusY }; event.currentTarget.setPointerCapture(event.pointerId) }} onPointerMove={dragCover} onPointerUp={event => { dragStart.current = null; if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId) }} onPointerCancel={event => { dragStart.current = null; if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId) }}><img src={convertFileSrc(coverPath)} alt="封面裁切预览" style={{ objectPosition: `${coverFocusX}% ${coverFocusY}%`, transform: `scale(${coverZoom})`, transformOrigin: `${coverFocusX}% ${coverFocusY}%` }} /><span>{hasManualCover ? '拖动图片调整焦点' : '当前为 Markdown 首图自动封面'}</span></div> : <div className="cover-empty"><ImagePlus size={30} /><p>还没有可用封面</p></div>}<div className="cover-controls"><label><span>缩放 {coverZoom.toFixed(2)}×</span><input type="range" min="1" max="2" step="0.01" value={coverZoom} disabled={!hasManualCover} onChange={event => setCoverZoom(Number(event.target.value))} /></label><div className="cover-position"><span>焦点 X {Math.round(coverFocusX)}%</span><span>Y {Math.round(coverFocusY)}%</span></div></div>{coverError && <p className="cover-error">{coverError}</p>}<footer><button className="secondary-button" onClick={chooseCover} disabled={coverWorking}><ImagePlus size={16} />{hasManualCover ? '更换图片' : '选择本地封面'}</button>{hasManualCover && <><button className="secondary-button" onClick={() => { setCoverFocusX(50); setCoverFocusY(50); setCoverZoom(1) }} disabled={coverWorking}><RotateCcw size={15} />重置位置</button><button className="danger-button" onClick={removeCover} disabled={coverWorking}><Trash2 size={15} />移除手动封面</button><button className="primary-button" onClick={saveCoverCrop} disabled={coverWorking}>{coverWorking ? <LoaderCircle className="spin" size={16} /> : <Save size={16} />}保存裁切</button></>}</footer></section></div>}

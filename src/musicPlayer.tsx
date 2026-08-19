@@ -175,13 +175,6 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
   }
 
   function handleEnded() {
-    if (mode === "sequence") {
-      const index = queue.findIndex((track) => track.id === currentId);
-      if (index < 0 || index >= queue.length - 1) {
-        setPlaying(false);
-        return;
-      }
-    }
     adjacent(1);
   }
 

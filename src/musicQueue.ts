@@ -53,6 +53,5 @@ export function nextQueueIndex({
     return ((Math.max(currentIndex, 0) + offset) % length + length) % length;
   }
   const nextIndex = currentIndex < 0 ? 0 : currentIndex + direction;
-  if (mode === "sequence" && (nextIndex < 0 || nextIndex >= length)) return null;
   return (nextIndex + length) % length;
 }
