@@ -1,10 +1,11 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { heroAsset } from './data/mock'
-import type { AppearanceSettings, PageBackgrounds, ProfileSettings, ReaderSettings, ShortcutSettings } from './types'
+import type { AppearanceSettings, AssistantSettings, PageBackgrounds, ProfileSettings, ReaderSettings, ShortcutSettings } from './types'
 import { DEFAULT_SHORTCUTS, mergedShortcuts, type ShortcutMap } from './shortcuts'
 import { cloneAppearance, DEFAULT_APPEARANCE } from './appearance'
 import { DEFAULT_READER_SETTINGS } from './reader'
+import { DEFAULT_ASSISTANT_SETTINGS } from './assistant'
 
 export type BackgroundKind = 'home' | 'checkIn' | 'galgame' | 'bookshelf' | 'music' | 'bookmarks'
 
@@ -21,6 +22,8 @@ type Preferences = {
   shortcuts: ShortcutMap
   appearance: AppearanceSettings
   readerSettings: ReaderSettings
+  assistantSettings: AssistantSettings
+  assistantSettingsLoaded: boolean
   saveBackground: (kind: BackgroundKind, sourcePath: string | null) => Promise<void>
   setPreviewBackground: (kind: BackgroundKind, value: string) => void
   refreshBackgrounds: () => Promise<void>
@@ -32,6 +35,9 @@ type Preferences = {
   refreshAppearance: () => Promise<void>
   saveReaderSettings: (value: ReaderSettings) => Promise<void>
   refreshReaderSettings: () => Promise<void>
+  saveAssistantSettings: (value: AssistantSettings) => Promise<void>
+  previewAssistantSettings: (value: AssistantSettings) => void
+  refreshAssistantSettings: () => Promise<void>
 }
 
 const PreferencesContext = createContext<Preferences | null>(null)
@@ -62,6 +68,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [shortcuts, setShortcuts] = useState<ShortcutMap>(DEFAULT_SHORTCUTS)
   const [appearance, setAppearance] = useState<AppearanceSettings>(() => cloneAppearance(DEFAULT_APPEARANCE))
   const [readerSettings, setReaderSettings] = useState<ReaderSettings>(DEFAULT_READER_SETTINGS)
+  const [assistantSettings, setAssistantSettings] = useState<AssistantSettings>(DEFAULT_ASSISTANT_SETTINGS)
+  const [assistantSettingsLoaded, setAssistantSettingsLoaded] = useState(false)
 
   const apply = useCallback((value: PageBackgrounds) => {
     const next = urls(value)
@@ -115,6 +123,20 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => { void refreshReaderSettings() }, [refreshReaderSettings])
 
+  const refreshAssistantSettings = useCallback(async () => {
+    if (!desktop) { setAssistantSettingsLoaded(true); return }
+    try {
+      const saved = await invoke<AssistantSettings>('get_assistant_settings')
+      const merged = { ...DEFAULT_ASSISTANT_SETTINGS, ...saved }
+      const legacyEdgePosition = !saved.placement && saved.positionX !== null && saved.positionY !== null && (saved.positionX <= 16 || saved.side === 'right')
+      setAssistantSettings(legacyEdgePosition ? { ...merged, placement: 'docked', positionX: null, positionY: null } : merged)
+    }
+    catch { setAssistantSettings(DEFAULT_ASSISTANT_SETTINGS) }
+    finally { setAssistantSettingsLoaded(true) }
+  }, [desktop])
+
+  useEffect(() => { void refreshAssistantSettings() }, [refreshAssistantSettings])
+
   const saveProfile = useCallback(async (nextNickname: string, avatarSourcePath?: string, clearAvatar = false) => {
     if (!desktop) throw new Error('浏览器预览不会保存个人资料。')
     const value = await invoke<ProfileSettings>('save_profile_settings', { nickname: nextNickname, avatarSourcePath: avatarSourcePath || null, clearAvatar })
@@ -152,6 +174,12 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     setReaderSettings(await invoke<ReaderSettings>('save_reader_settings', { input: next }))
   }, [desktop])
 
+  const saveAssistantSettings = useCallback(async (next: AssistantSettings) => {
+    if (!desktop) { setAssistantSettings(next); return }
+    setAssistantSettings(await invoke<AssistantSettings>('save_assistant_settings', { input: next }))
+  }, [desktop])
+  const previewAssistantSettings = useCallback((next: AssistantSettings) => setAssistantSettings(next), [])
+
   const value = useMemo<Preferences>(() => ({
     background,
     checkInBackground,
@@ -165,6 +193,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     shortcuts,
     appearance,
     readerSettings,
+    assistantSettings,
+    assistantSettingsLoaded,
     saveBackground,
     setPreviewBackground,
     refreshBackgrounds,
@@ -175,11 +205,14 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     refreshAppearance,
     saveReaderSettings,
     refreshReaderSettings,
+    saveAssistantSettings,
+    previewAssistantSettings,
+    refreshAssistantSettings,
     setReduceMotion(value) {
       setReduceMotionState(value)
       localStorage.setItem('pretends-note-reduce-motion', String(value))
     },
-  }), [appearance, avatar, background, bookmarksBackground, bookshelfBackground, checkInBackground, galgameBackground, musicBackground, nickname, readerSettings, reduceMotion, refreshAppearance, refreshBackgrounds, refreshProfile, refreshReaderSettings, saveAppearance, saveBackground, saveProfile, saveReaderSettings, saveShortcuts, setPreviewBackground, shortcuts])
+  }), [appearance, assistantSettings, assistantSettingsLoaded, avatar, background, bookmarksBackground, bookshelfBackground, checkInBackground, galgameBackground, musicBackground, nickname, previewAssistantSettings, readerSettings, reduceMotion, refreshAppearance, refreshAssistantSettings, refreshBackgrounds, refreshProfile, refreshReaderSettings, saveAppearance, saveAssistantSettings, saveBackground, saveProfile, saveReaderSettings, saveShortcuts, setPreviewBackground, shortcuts])
 
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>
 }

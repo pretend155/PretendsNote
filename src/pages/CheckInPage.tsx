@@ -1,16 +1,20 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import {
   CalendarCheck2,
   CalendarDays,
   Check,
   ChevronLeft,
   ChevronRight,
+  Coffee,
   Flame,
-  ListTodo,
   LoaderCircle,
+  Pause,
+  Play,
   Plus,
   RotateCcw,
   Sparkles,
+  Timer,
   Trash2,
   Trophy,
 } from "lucide-react";
@@ -24,18 +28,36 @@ import { useLibrary } from "../library";
 import { usePreferences } from "../preferences";
 import type { DailyTask } from "../types";
 import { sceneVariables } from "../appearance";
+import {
+  completePomodoro,
+  durationFor,
+  formatPomodoroTime,
+  pausePomodoro,
+  readPomodoroState,
+  resetPomodoro,
+  secondsLeft,
+  startPomodoro,
+  switchPomodoroMode,
+  type PomodoroMode,
+  type PomodoroState,
+} from "../pomodoro";
 
 const weekdays = ["一", "二", "三", "四", "五", "六", "日"];
+const POMODORO_STORAGE_KEY = "pretends-note-pomodoro-state-v1";
 
 function DailyTaskRow({
   task,
   working,
+  selected,
+  onSelect,
   onSave,
   onToggle,
   onDelete,
 }: {
   task: DailyTask;
   working: boolean;
+  selected: boolean;
+  onSelect: (task: DailyTask) => void;
   onSave: (task: DailyTask, title: string) => void;
   onToggle: (task: DailyTask) => void;
   onDelete: (task: DailyTask) => void;
@@ -48,7 +70,18 @@ function DailyTaskRow({
     else setDraft(task.title);
   }
   return (
-    <div className={`daily-task-row ${task.completed ? "completed" : ""}`}>
+    <div
+      className={`daily-task-row ${task.completed ? "completed" : ""} ${selected ? "selected" : ""}`}
+    >
+      <button
+        className="daily-task-focus"
+        onClick={() => onSelect(task)}
+        disabled={working}
+        aria-label={selected ? `已选择计时：${task.title}` : `选择计时：${task.title}`}
+        aria-pressed={selected}
+      >
+        <Timer size={13} />
+      </button>
       <button
         className="daily-task-check"
         onClick={() => onToggle(task)}
@@ -74,6 +107,10 @@ function DailyTaskRow({
           }
         }}
       />
+      <span className="daily-task-pomodoros" title="已完成的专注番茄钟">
+        <i aria-hidden="true" />
+        {task.pomodoroCount}
+      </span>
       <button
         className="daily-task-delete"
         onClick={() => onDelete(task)}
@@ -95,6 +132,7 @@ export function CheckInPage() {
     createDailyTask,
     updateDailyTask,
     deleteDailyTask,
+    incrementDailyTaskPomodoro,
   } = useLibrary();
   const { checkInBackground, nickname, appearance } = usePreferences();
   const today = localDateKey();
@@ -107,6 +145,14 @@ export function CheckInPage() {
   const [newTask, setNewTask] = useState("");
   const [taskWorking, setTaskWorking] = useState("");
   const [taskError, setTaskError] = useState("");
+  const [pomodoro, setPomodoro] = useState<PomodoroState>(() =>
+    readPomodoroState(window.localStorage.getItem(POMODORO_STORAGE_KEY)),
+  );
+  const [clockSeconds, setClockSeconds] = useState(() =>
+    secondsLeft(pomodoro),
+  );
+  const [timerNotice, setTimerNotice] = useState("");
+  const handledCompletion = useRef("");
   const visibleKey = `${visible.getFullYear()}-${String(visible.getMonth() + 1).padStart(2, "0")}`;
   const stats = checkInStats(checkIns, today, visibleKey);
   const days = useMemo(
@@ -128,6 +174,69 @@ export function CheckInPage() {
     visible.getFullYear() === now.getFullYear() &&
     visible.getMonth() === now.getMonth();
   const completedTasks = dailyTasks.filter((task) => task.completed).length;
+  const selectedTask = dailyTasks.find(
+    (task) => task.id === pomodoro.selectedTaskId,
+  );
+  const timerProgress = Math.min(
+    1,
+    Math.max(0, 1 - clockSeconds / durationFor(pomodoro.mode)),
+  );
+
+  function commitPomodoro(next: PomodoroState) {
+    window.localStorage.setItem(POMODORO_STORAGE_KEY, JSON.stringify(next));
+    setPomodoro(next);
+    setClockSeconds(secondsLeft(next));
+  }
+
+  useEffect(() => {
+    if (!dailyTasks.length) return;
+    const selectedStillExists = dailyTasks.some(
+      (task) => task.id === pomodoro.selectedTaskId,
+    );
+    if (pomodoro.selectedTaskId && !selectedStillExists) {
+      const next = { ...pomodoro, selectedTaskId: null };
+      window.localStorage.setItem(POMODORO_STORAGE_KEY, JSON.stringify(next));
+      setPomodoro(next);
+      return;
+    }
+    if (!pomodoro.selectedTaskId) {
+      const preferred = dailyTasks.find((task) => !task.completed) ?? dailyTasks[0];
+      const next = { ...pomodoro, selectedTaskId: preferred.id };
+      window.localStorage.setItem(POMODORO_STORAGE_KEY, JSON.stringify(next));
+      setPomodoro(next);
+    }
+  }, [dailyTasks, pomodoro]);
+
+  useEffect(() => {
+    if (pomodoro.status !== "running" || pomodoro.endsAt === null) return;
+    function tick() {
+      const remaining = secondsLeft(pomodoro);
+      setClockSeconds(remaining);
+      if (remaining > 0 || pomodoro.endsAt === null) return;
+      const completionKey = `${pomodoro.mode}:${pomodoro.endsAt}`;
+      if (handledCompletion.current === completionKey) return;
+      handledCompletion.current = completionKey;
+      const finishedMode = pomodoro.mode;
+      const finishedTaskId = pomodoro.selectedTaskId;
+      const next = completePomodoro(pomodoro);
+      window.localStorage.setItem(POMODORO_STORAGE_KEY, JSON.stringify(next));
+      setPomodoro(next);
+      setClockSeconds(next.remainingSeconds);
+      if (finishedMode === "focus") {
+        setTimerNotice("专注完成，休息五分钟吧。");
+        if (finishedTaskId) {
+          void incrementDailyTaskPomodoro(finishedTaskId).catch((reason) =>
+            setTaskError(reason instanceof Error ? reason.message : String(reason)),
+          );
+        }
+      } else {
+        setTimerNotice("休息结束，准备好再开始下一轮。");
+      }
+    }
+    tick();
+    const timer = window.setInterval(tick, 250);
+    return () => window.clearInterval(timer);
+  }, [incrementDailyTaskPomodoro, pomodoro]);
 
   function changeMonth(amount: number) {
     setVisible(
@@ -358,76 +467,152 @@ export function CheckInPage() {
           </article>
         </aside>
       </section>
-      <section className="daily-tasks-paper">
+      <section className="daily-tasks-paper pomodoro-paper">
         <header>
           <div>
-            <p>Today's plan</p>
+            <p>Pomodoro focus</p>
             <h2>
-              <ListTodo size={20} />
-              今日任务{" "}
+              <Timer size={20} />
+              番茄钟任务{" "}
               <small>
                 {completedTasks} / {dailyTasks.length}
               </small>
             </h2>
           </div>
-          <span>
+          <span className="pomodoro-summary">
             {dailyTasks.length
               ? `${Math.round((completedTasks / dailyTasks.length) * 100)}% 完成`
               : "从一件小事开始"}
           </span>
         </header>
-        <div className="daily-task-adder">
-          <input
-            value={newTask}
-            maxLength={120}
-            disabled={Boolean(taskWorking)}
-            placeholder="写下今天要完成的事…"
-            aria-label="新任务标题"
-            onChange={(event) => {
-              setNewTask(event.target.value);
-              setTaskError("");
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") void addTask();
-            }}
-          />
-          <button
-            className="primary-button"
-            onClick={() => void addTask()}
-            disabled={Boolean(taskWorking)}
-          >
-            {taskWorking === "new" ? (
-              <LoaderCircle className="spin" size={16} />
-            ) : (
-              <Plus size={16} />
-            )}
-            添加任务
-          </button>
-        </div>
-        {taskError && <p className="daily-task-error">{taskError}</p>}
-        <div className="daily-task-list">
-          {dailyTasks.length ? (
-            dailyTasks.map((task) => (
-              <DailyTaskRow
-                key={task.id}
-                task={task}
-                working={taskWorking === task.id}
-                onSave={(item, title) =>
-                  void changeTask(item, title, item.completed)
-                }
-                onToggle={(item) =>
-                  void changeTask(item, item.title, !item.completed)
-                }
-                onDelete={(item) => void removeTask(item)}
-              />
-            ))
-          ) : (
-            <div className="daily-task-empty">
-              <span>·</span>
-              <p>今天还没有安排任务</p>
-              <small>把想完成的第一件小事写在上面。</small>
+        <div className="pomodoro-workspace">
+          <div className={`pomodoro-console ${pomodoro.mode}`}>
+            <div className="pomodoro-mode-switch" aria-label="计时模式">
+              <button
+                className={pomodoro.mode === "focus" ? "active" : ""}
+                onClick={() => commitPomodoro(switchPomodoroMode(pomodoro, "focus"))}
+              >
+                <Timer size={14} /> 专注 25
+              </button>
+              <button
+                className={pomodoro.mode === "break" ? "active" : ""}
+                onClick={() => commitPomodoro(switchPomodoroMode(pomodoro, "break"))}
+              >
+                <Coffee size={14} /> 休息 5
+              </button>
             </div>
-          )}
+            <div
+              className="pomodoro-dial"
+              style={{ "--timer-progress": `${timerProgress * 360}deg` } as CSSProperties}
+            >
+              <div>
+                <small>{pomodoro.mode === "focus" ? "FOCUS" : "BREAK"}</small>
+                <strong>{formatPomodoroTime(clockSeconds)}</strong>
+                <span>
+                  {pomodoro.status === "running"
+                    ? "正在计时"
+                    : pomodoro.status === "paused"
+                      ? "已暂停"
+                      : "准备开始"}
+                </span>
+              </div>
+            </div>
+            <p className="pomodoro-current-task">
+              {pomodoro.mode === "break"
+                ? "让眼睛和思绪都歇一会儿"
+                : selectedTask
+                  ? selectedTask.title
+                  : "请从右侧选择一个任务"}
+            </p>
+            <div className="pomodoro-controls">
+              <button
+                className="pomodoro-main-control"
+                disabled={pomodoro.mode === "focus" && !selectedTask}
+                onClick={() => {
+                  setTimerNotice("");
+                  commitPomodoro(
+                    pomodoro.status === "running"
+                      ? pausePomodoro(pomodoro)
+                      : startPomodoro(pomodoro),
+                  );
+                }}
+              >
+                {pomodoro.status === "running" ? <Pause size={16} /> : <Play size={16} />}
+                {pomodoro.status === "running" ? "暂停" : pomodoro.status === "paused" ? "继续" : "开始"}
+              </button>
+              <button
+                className="pomodoro-reset"
+                onClick={() => {
+                  setTimerNotice("");
+                  commitPomodoro(resetPomodoro(pomodoro));
+                }}
+                aria-label="重置本轮计时"
+              >
+                <RotateCcw size={15} />
+              </button>
+            </div>
+            {timerNotice && <p className="pomodoro-notice">{timerNotice}</p>}
+          </div>
+
+          <div className="pomodoro-task-panel">
+            <div className="daily-task-adder">
+              <input
+                value={newTask}
+                maxLength={120}
+                disabled={Boolean(taskWorking)}
+                placeholder="写下今天要专注的事…"
+                aria-label="新任务标题"
+                onChange={(event) => {
+                  setNewTask(event.target.value);
+                  setTaskError("");
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") void addTask();
+                }}
+              />
+              <button
+                className="primary-button"
+                onClick={() => void addTask()}
+                disabled={Boolean(taskWorking)}
+              >
+                {taskWorking === "new" ? (
+                  <LoaderCircle className="spin" size={16} />
+                ) : (
+                  <Plus size={16} />
+                )}
+                添加任务
+              </button>
+            </div>
+            {taskError && <p className="daily-task-error">{taskError}</p>}
+            <div className="daily-task-list">
+              {dailyTasks.length ? (
+                dailyTasks.map((task) => (
+                  <DailyTaskRow
+                    key={task.id}
+                    task={task}
+                    working={taskWorking === task.id}
+                    selected={pomodoro.selectedTaskId === task.id}
+                    onSelect={(item) =>
+                      commitPomodoro({ ...pomodoro, selectedTaskId: item.id })
+                    }
+                    onSave={(item, title) =>
+                      void changeTask(item, title, item.completed)
+                    }
+                    onToggle={(item) =>
+                      void changeTask(item, item.title, !item.completed)
+                    }
+                    onDelete={(item) => void removeTask(item)}
+                  />
+                ))
+              ) : (
+                <div className="daily-task-empty">
+                  <span>·</span>
+                  <p>今天还没有番茄钟任务</p>
+                  <small>写下一件事，选中后开始第一轮专注。</small>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </section>
     </div>

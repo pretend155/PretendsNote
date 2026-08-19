@@ -214,9 +214,9 @@ export function NotebookDirectoryPage() {
                   key={note.id}
                   tabIndex={0}
                   role="link"
-                  onClick={() => navigate(`/note/${note.id}`)}
+                  onClick={() => navigate(`/note/${note.id}`, { state: { returnTo: `/notebooks/${encodeURIComponent(name)}` } })}
                   onKeyDown={(event) =>
-                    event.key === "Enter" && navigate(`/note/${note.id}`)
+                    event.key === "Enter" && navigate(`/note/${note.id}`, { state: { returnTo: `/notebooks/${encodeURIComponent(name)}` } })
                   }
                 >
                   <div

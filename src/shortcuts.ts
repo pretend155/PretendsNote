@@ -8,6 +8,18 @@ export type ShortcutAction =
   | 'bold'
   | 'italic'
   | 'link'
+  | 'strikethrough'
+  | 'inlineCode'
+  | 'heading1'
+  | 'heading2'
+  | 'heading3'
+  | 'quote'
+  | 'bulletList'
+  | 'orderedList'
+  | 'taskList'
+  | 'codeBlock'
+  | 'horizontalRule'
+  | 'table'
 
 export type ShortcutMap = Record<ShortcutAction, string>
 
@@ -21,6 +33,18 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   bold: 'Ctrl+B',
   italic: 'Ctrl+I',
   link: 'Ctrl+K',
+  strikethrough: 'Ctrl+Shift+X',
+  inlineCode: 'Ctrl+Alt+C',
+  heading1: 'Ctrl+Alt+1',
+  heading2: 'Ctrl+Alt+2',
+  heading3: 'Ctrl+Alt+3',
+  quote: 'Ctrl+Shift+.',
+  bulletList: 'Ctrl+Shift+8',
+  orderedList: 'Ctrl+Shift+7',
+  taskList: 'Ctrl+Alt+L',
+  codeBlock: 'Ctrl+Shift+C',
+  horizontalRule: 'Ctrl+Alt+H',
+  table: 'Ctrl+Alt+T',
 }
 
 export const SHORTCUT_DEFINITIONS: Array<{
@@ -38,6 +62,18 @@ export const SHORTCUT_DEFINITIONS: Array<{
   { action: 'bold', name: '粗体', description: '为选中文字添加粗体', scope: '编辑器' },
   { action: 'italic', name: '斜体', description: '为选中文字添加斜体', scope: '编辑器' },
   { action: 'link', name: '链接', description: '插入 Markdown 链接', scope: '编辑器' },
+  { action: 'strikethrough', name: '删除线', description: '为选中文字添加删除线', scope: '编辑器' },
+  { action: 'inlineCode', name: '行内代码', description: '为选中文字添加代码标记', scope: '编辑器' },
+  { action: 'heading1', name: '一级标题', description: '将当前行设为一级标题', scope: '编辑器' },
+  { action: 'heading2', name: '二级标题', description: '将当前行设为二级标题', scope: '编辑器' },
+  { action: 'heading3', name: '三级标题', description: '将当前行设为三级标题', scope: '编辑器' },
+  { action: 'quote', name: '引用', description: '将当前行设为引用', scope: '编辑器' },
+  { action: 'bulletList', name: '无序列表', description: '为选中行添加无序列表', scope: '编辑器' },
+  { action: 'orderedList', name: '有序列表', description: '为选中行添加有序列表', scope: '编辑器' },
+  { action: 'taskList', name: '任务列表', description: '为选中行添加任务复选框', scope: '编辑器' },
+  { action: 'codeBlock', name: '代码块', description: '插入 Markdown 代码块', scope: '编辑器' },
+  { action: 'horizontalRule', name: '分隔线', description: '插入 Markdown 分隔线', scope: '编辑器' },
+  { action: 'table', name: '表格', description: '插入两列表格模板', scope: '编辑器' },
 ]
 
 const keyNames: Record<string, string> = {
@@ -66,4 +102,3 @@ export function validateChord(chord: string | null): string | null {
 export function mergedShortcuts(bindings?: Record<string, string>): ShortcutMap {
   return { ...DEFAULT_SHORTCUTS, ...(bindings || {}) }
 }
-

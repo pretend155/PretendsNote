@@ -859,7 +859,7 @@ mod tests {
         .unwrap();
         let connection = open_database(&library).unwrap();
         connection
-            .execute("DELETE FROM schema_migrations WHERE version = 9", [])
+            .execute("DELETE FROM schema_migrations WHERE version >= 9", [])
             .unwrap();
         connection.execute("DROP TABLE note_search", []).unwrap();
         connection.execute("DROP TABLE bookmarks", []).unwrap();

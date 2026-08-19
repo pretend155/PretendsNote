@@ -12,6 +12,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   Trash2,
   X,
 } from "lucide-react";
@@ -115,6 +116,7 @@ export function BookmarksPage() {
   const [sort, setSort] = useState<"opened" | "updated" | "created" | "name">(
     "updated",
   );
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Bookmark | null>(null);
 
@@ -390,65 +392,85 @@ export function BookmarksPage() {
           收藏新网址
         </button>
       </header>
-      <section className="bookmark-filters">
-        <label>
-          <Search size={17} />
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="搜索标题、域名或备注…"
-          />
-          {query && (
-            <button onClick={() => setQuery("")} aria-label="清空">
-              <X size={14} />
+      <section className={`bookmark-toolbar-lite ${filtersOpen ? "expanded" : ""}`}>
+        <div className="bookmark-search-row">
+          <label>
+            <Search size={17} />
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="搜索标题、域名或备注…"
+            />
+            {query && (
+              <button onClick={() => setQuery("")} aria-label="清空">
+                <X size={14} />
+              </button>
+            )}
+          </label>
+          <div className="bookmark-view-switch">
+            <button
+              className={view === "all" ? "active" : ""}
+              onClick={() => setView("all")}
+            >
+              全部
             </button>
-          )}
-        </label>
-        <div>
+            <button
+              className={view === "favorite" ? "active" : ""}
+              onClick={() => setView("favorite")}
+            >
+              <Heart size={14} />
+              收藏
+            </button>
+          </div>
           <button
-            className={view === "all" ? "active" : ""}
-            onClick={() => setView("all")}
+            className={`bookmark-filter-toggle ${category || tag || sort !== "updated" ? "active" : ""}`}
+            onClick={() => setFiltersOpen((value) => !value)}
+            aria-expanded={filtersOpen}
           >
-            全部
-          </button>
-          <button
-            className={view === "favorite" ? "active" : ""}
-            onClick={() => setView("favorite")}
-          >
-            <Heart size={14} />
-            收藏
+            <SlidersHorizontal size={15} />
+            筛选
+            {(category || tag || sort !== "updated") && <b>{Number(Boolean(category)) + Number(Boolean(tag)) + Number(sort !== "updated")}</b>}
           </button>
         </div>
-        <select
-          value={category}
-          onChange={(event) => setCategory(event.target.value)}
-          aria-label="分类筛选"
-        >
-          <option value="">全部分类</option>
-          {categories.map((value) => (
-            <option key={value}>{value}</option>
-          ))}
-        </select>
-        <select
-          value={tag}
-          onChange={(event) => setTag(event.target.value)}
-          aria-label="标签筛选"
-        >
-          <option value="">全部标签</option>
-          {tags.map((value) => (
-            <option key={value}>{value}</option>
-          ))}
-        </select>
-        <select
-          value={sort}
-          onChange={(event) => setSort(event.target.value as typeof sort)}
-          aria-label="排序"
-        >
-          <option value="updated">最近修改</option>
-          <option value="opened">最近打开</option>
-          <option value="created">最近创建</option>
-          <option value="name">名称</option>
-        </select>
+        {filtersOpen && (
+          <div className="bookmark-advanced-filters">
+            <select
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
+              aria-label="分类筛选"
+            >
+              <option value="">全部分类</option>
+              {categories.map((value) => (
+                <option key={value}>{value}</option>
+              ))}
+            </select>
+            <select
+              value={tag}
+              onChange={(event) => setTag(event.target.value)}
+              aria-label="标签筛选"
+            >
+              <option value="">全部标签</option>
+              {tags.map((value) => (
+                <option key={value}>{value}</option>
+              ))}
+            </select>
+            <select
+              value={sort}
+              onChange={(event) => setSort(event.target.value as typeof sort)}
+              aria-label="排序"
+            >
+              <option value="updated">最近修改</option>
+              <option value="opened">最近打开</option>
+              <option value="created">最近创建</option>
+              <option value="name">名称</option>
+            </select>
+            {(category || tag || sort !== "updated") && (
+              <button onClick={() => { setCategory(""); setTag(""); setSort("updated"); }}>
+                清除筛选
+              </button>
+            )}
+          </div>
+        )}
       </section>
       {error && <p className="scene-error bookmark-error">{error}</p>}
       {loading ? (

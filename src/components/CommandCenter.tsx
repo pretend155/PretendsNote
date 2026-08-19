@@ -163,6 +163,14 @@ export function CommandCenter() {
         shortcut: shortcuts.findNote,
         run: () => runEditor("find"),
       },
+      ...SHORTCUT_DEFINITIONS.filter(item => item.scope === "编辑器" && !["saveNote", "findNote"].includes(item.action)).map(item => ({
+        id: `format-${item.action}`,
+        title: item.name,
+        detail: item.description,
+        keywords: `markdown format ${item.name}`,
+        shortcut: shortcuts[item.action],
+        run: () => runEditor(item.action),
+      })),
       {
         id: "edit-mode",
         title: "切换为编辑模式",

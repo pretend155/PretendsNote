@@ -12,11 +12,13 @@ import {
   X,
   Heart,
   Pin,
+  ChevronsUp,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useLibrary } from "../library";
 import { usePreferences } from "../preferences";
 import {
@@ -26,12 +28,19 @@ import {
   remarkReaderHeadingIds,
 } from "../reader";
 import type { NoteDocument, ReaderSettings, ReadingProgress } from "../types";
+import { nextBackTopVisibility } from "../readerScroll";
 
 const browserProgressKey = (id: string) => `pretend-reader-progress:${id}`;
 
 export function NoteReaderPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const routeState = location.state as {
+    returnTo?: string;
+    restoreReadingPosition?: boolean;
+  } | null;
+  const returnTo = routeState?.returnTo || "/notes";
   const { desktop, getNote, notes, setNoteState } = useLibrary();
   const { readerSettings, saveReaderSettings, reduceMotion } = usePreferences();
   const [note, setNote] = useState<NoteDocument | null>(null);
@@ -47,12 +56,14 @@ export function NoteReaderPage() {
     useState<ReaderSettings>(readerSettings);
   const [settingsError, setSettingsError] = useState("");
   const [stateError, setStateError] = useState("");
+  const [showBackTop, setShowBackTop] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const markdownRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef(0);
   const progressSaveTimer = useRef<number | null>(null);
   const readerSaveTimer = useRef<number | null>(null);
   const focusModeRef = useRef(false);
+  const lastScrollTopRef = useRef(0);
 
   const headings = useMemo(
     () => parseReaderHeadings(note?.content || ""),
@@ -98,7 +109,14 @@ export function NoteReaderPage() {
       .then((saved) => {
         if (!active) return;
         const ratio = saved?.ratio || 0;
-        if (ratio > 0.08 && ratio < 0.92) setResumeProgress(ratio);
+        if (routeState?.restoreReadingPosition && ratio > 0) {
+          setResumeProgress(null);
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => scrollToRatio(ratio)),
+          );
+        } else if (ratio > 0.08 && ratio < 0.92) {
+          setResumeProgress(ratio);
+        }
         setProgressReady(true);
       })
       .catch(() => {
@@ -107,7 +125,7 @@ export function NoteReaderPage() {
     return () => {
       active = false;
     };
-  }, [desktop, note]);
+  }, [desktop, note, routeState?.restoreReadingPosition]);
 
   useEffect(() => {
     if (!note) return;
@@ -121,6 +139,34 @@ export function NoteReaderPage() {
     if (focusModeRef.current) return rootRef.current;
     return rootRef.current?.closest<HTMLElement>(".page") || null;
   }, []);
+
+  useEffect(() => {
+    const scroller = getScroller();
+    if (!scroller) return;
+    lastScrollTopRef.current = scroller.scrollTop;
+    setShowBackTop(false);
+    const update = () => {
+      const currentTop = scroller.scrollTop;
+      setShowBackTop((visible) =>
+        nextBackTopVisibility(lastScrollTopRef.current, currentTop, visible),
+      );
+      lastScrollTopRef.current = currentTop;
+    };
+    const updateFromWheel = (event: WheelEvent) => {
+      const reader = rootRef.current;
+      if (!reader || !(event.target instanceof Node) || !reader.contains(event.target)) return;
+      if (event.deltaY < 0) setShowBackTop(false);
+      else if (event.deltaY > 0 && scroller.scrollTop + event.deltaY > 120) {
+        setShowBackTop(true);
+      }
+    };
+    scroller.addEventListener("scroll", update, { passive: true });
+    document.addEventListener("wheel", updateFromWheel, { capture: true, passive: true });
+    return () => {
+      scroller.removeEventListener("scroll", update);
+      document.removeEventListener("wheel", updateFromWheel, { capture: true });
+    };
+  }, [focusMode, getScroller, note?.id]);
 
   const calculateProgress = useCallback(() => {
     const scroller = getScroller();
@@ -152,6 +198,17 @@ export function NoteReaderPage() {
     },
     [desktop, note],
   );
+
+  useLayoutEffect(() => {
+    return () => {
+      if (progressSaveTimer.current) {
+        window.clearTimeout(progressSaveTimer.current);
+      }
+      if (progressReady && resumeProgress === null) {
+        persistProgressNow(progressRef.current);
+      }
+    };
+  }, [persistProgressNow, progressReady, resumeProgress]);
 
   const saveProgress = useCallback(
     (ratio: number) => {
@@ -263,6 +320,14 @@ export function NoteReaderPage() {
     setTocOpen(false);
   }
 
+  function backToTop() {
+    setShowBackTop(false);
+    getScroller()?.scrollTo({
+      top: 0,
+      behavior: reduceMotion ? "auto" : "smooth",
+    });
+  }
+
   function updateReaderSettings(patch: Partial<ReaderSettings>) {
     const next = { ...readerDraft, ...patch };
     setReaderDraft(next);
@@ -325,7 +390,7 @@ export function NoteReaderPage() {
           onClick={() =>
             focusMode
               ? changeFocus(false)
-              : navigate(`/notebooks/${encodeURIComponent(note.notebook)}`)
+              : navigate(returnTo)
           }
         >
           <ArrowLeft size={16} />
@@ -375,7 +440,7 @@ export function NoteReaderPage() {
           </button>
           <button
             className="primary-button compact"
-            onClick={() => navigate(`/editor/${note.id}`)}
+            onClick={() => navigate(`/editor/${note.id}`, { state: { returnTo } })}
           >
             <Pencil size={14} />
             编辑笔记
@@ -563,7 +628,7 @@ export function NoteReaderPage() {
           </footer>
         </article>
 
-        {headings.length > 0 && (
+        {headings.length > 0 ? (
           <aside
             className={`reader-chapter-ruler ${tocOpen ? "mobile-open" : ""}`}
             aria-label="章节目录"
@@ -591,7 +656,7 @@ export function NoteReaderPage() {
               ))}
             </nav>
           </aside>
-        )}
+        ) : null}
       </div>
 
       <nav className="reader-pagination">
@@ -609,7 +674,7 @@ export function NoteReaderPage() {
             <>
               <button
                 disabled={!previous}
-                onClick={() => previous && navigate(`/note/${previous.id}`)}
+                onClick={() => previous && navigate(`/note/${previous.id}`, { state: { returnTo } })}
               >
                 <ArrowLeft size={16} />
                 <span>
@@ -619,7 +684,7 @@ export function NoteReaderPage() {
               </button>
               <button
                 disabled={!next}
-                onClick={() => next && navigate(`/note/${next.id}`)}
+                onClick={() => next && navigate(`/note/${next.id}`, { state: { returnTo } })}
               >
                 <span>
                   <small>下一篇</small>
@@ -631,6 +696,17 @@ export function NoteReaderPage() {
           );
         })()}
       </nav>
+      {showBackTop && createPortal(
+        <button
+          className="reader-back-top"
+          onClick={backToTop}
+          aria-label="返回顶部"
+          title="返回顶部"
+        >
+          <ChevronsUp size={19} />
+        </button>,
+        document.body,
+      )}
     </div>
   );
 }

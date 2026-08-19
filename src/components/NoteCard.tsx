@@ -32,6 +32,7 @@ export function NoteCard({
   onState,
   searchSnippet,
   searchQuery,
+  returnTo,
 }: {
   note: NoteSummary;
   index?: number;
@@ -40,6 +41,7 @@ export function NoteCard({
   onState?: (note: NoteSummary, action: "favorite" | "pin") => void;
   searchSnippet?: string;
   searchQuery?: string;
+  returnTo?: string;
 }) {
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -70,9 +72,9 @@ export function NoteCard({
       className={`note-card glow-card ${mode}`}
       style={{ "--delay": `${index * 38}ms` } as React.CSSProperties}
       onMouseMove={trackGlow}
-      onClick={() => navigate(`/note/${note.id}`)}
+      onClick={() => navigate(`/note/${note.id}`, { state: { returnTo } })}
       onKeyDown={(event) =>
-        event.key === "Enter" && navigate(`/note/${note.id}`)
+        event.key === "Enter" && navigate(`/note/${note.id}`, { state: { returnTo } })
       }
       tabIndex={0}
       role="link"

@@ -76,6 +76,11 @@ export type AttachmentResult = {
   fileName: string;
 };
 
+export type ClipboardImageInput = {
+  bytes: number[];
+  mimeType: string;
+};
+
 export type CheckInState = {
   dates: string[];
 };
@@ -85,6 +90,7 @@ export type DailyTask = {
   taskDate: string;
   title: string;
   completed: boolean;
+  pomodoroCount: number;
   createdAt: number;
   updatedAt: number;
 };
@@ -127,6 +133,31 @@ export type ShortcutSettings = {
   bindings: Record<string, string>;
 };
 
+export type AssistantSettings = {
+  enabled: boolean;
+  side: "left" | "right";
+  mode: "fixed" | "draggable";
+  size: "small" | "medium" | "large";
+  eyeTracking: boolean;
+  eyeTrackingStrength: number;
+  headTrackingStrength: number;
+  trackingSmoothing: "soft" | "standard" | "responsive";
+  clickDialog: boolean;
+  launchDialog: boolean;
+  pageDialog: boolean;
+  autoCollapseInFocus: boolean;
+  bubbleDuration: number;
+  collapsed: boolean;
+  positionX: number | null;
+  positionY: number | null;
+  placement: "docked" | "free";
+  rememberSleep: boolean;
+  launchLines: string[];
+  touchLines: string[];
+  galgameLines: string[];
+  wakeLines: string[];
+};
+
 export type SceneAppearance = {
   opacity: number;
   blur: number;
@@ -134,6 +165,9 @@ export type SceneAppearance = {
   maskColor: string;
   maskStrength: number;
   fit: "cover" | "contain";
+  focusX: number;
+  focusY: number;
+  zoom: number;
 };
 
 export type AppearanceSettings = {
@@ -141,6 +175,7 @@ export type AppearanceSettings = {
   density: "comfortable" | "compact";
   scenes: {
     home: SceneAppearance;
+    welcome: SceneAppearance;
     checkIn: SceneAppearance;
     galgame: SceneAppearance;
     bookshelf: SceneAppearance;
@@ -302,6 +337,15 @@ export type TrashedNote = {
   daysRemaining: number;
 };
 
+export type TrashedGalgame = { id: string; name: string; deletedAt: number; daysRemaining: number };
+export type AutoBackupSettings = { enabled: boolean; frequency: "daily" | "weekly"; destinationPath: string; keepCount: number; includeMusic: boolean; lastSuccessAt: number | null; lastBackupPath: string | null; lastError: string | null };
+export type AutoBackupRun = { performed: boolean; reason: string; settings: AutoBackupSettings; report: BackupReport | null; deletedOldBackups: string[] };
+export type UnusedResource = { id: string; area: string; relativePath: string; sizeBytes: number };
+export type ResourceScanReport = { scannedAt: number; items: UnusedResource[]; totalSizeBytes: number };
+export type ResourceCleanupReport = { movedCount: number; movedSizeBytes: number; quarantinePath: string };
+export type ResourceDeleteReport = { deletedCount: number; deletedSizeBytes: number };
+export type LibraryHealthReport = { checkedAt: number; databaseOk: boolean; missingCoreDirectories: string[]; unusedResourceCount: number; unusedResourceBytes: number; totalFileCount: number; totalSizeBytes: number; warnings: string[] };
+
 export type Character = {
   name: string;
   level: "本命" | "非常喜欢" | "喜欢" | "一般";
@@ -350,6 +394,11 @@ export type GalgameCharacter = {
 export type GalgameScreenshot = {
   id: string;
   path: string;
+  favorite: boolean;
+};
+
+export type FavoriteGalgameScreenshot = GalgameScreenshot & {
+  galgameId: string;
 };
 
 export type SaveGalgameCharacterInput = {

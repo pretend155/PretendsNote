@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
 import { PreferencesProvider } from "./preferences";
@@ -24,6 +26,9 @@ import { BookmarksPage } from "./pages/BookmarksPage";
 
 function AppContent() {
   const { loading, initialized, desktop } = useLibrary();
+  useEffect(() => {
+    if (desktop && initialized) void invoke("run_auto_backup_if_due").catch(() => undefined);
+  }, [desktop, initialized]);
   if (loading) return <div className="app-loading">正在打开私人书房…</div>;
   if (desktop && !initialized) return <OnboardingPage />;
   return (

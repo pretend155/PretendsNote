@@ -28,6 +28,7 @@ import type {
   OrganizationIndex,
   RestoreBackupReport,
   SaveGalgameInput,
+  FavoriteGalgameScreenshot,
   SaveTemplateInput,
   TrashedNote,
 } from "./types";
@@ -79,6 +80,11 @@ type LibraryContextValue = {
     noteId: string,
     sourcePath: string,
   ) => Promise<AttachmentResult>;
+  attachClipboardImage: (
+    noteId: string,
+    bytes: number[],
+    mimeType: string,
+  ) => Promise<AttachmentResult>;
   setCover: (noteId: string, sourcePath: string) => Promise<NoteDocument>;
   updateCoverCrop: (
     noteId: string,
@@ -92,6 +98,8 @@ type LibraryContextValue = {
   permanentlyDeleteNote: (noteId: string) => Promise<void>;
   getGalgame: (id: string) => Promise<GalgameDocument>;
   saveGalgame: (input: SaveGalgameInput) => Promise<GalgameDocument>;
+  listFavoriteGalgameScreenshots: () => Promise<FavoriteGalgameScreenshot[]>;
+  setGalgameScreenshotFavorite: (galgameId: string, screenshotId: string, favorite: boolean) => Promise<GalgameDocument>;
   previewLocalImage: (sourcePath: string) => Promise<string>;
   refreshNotes: () => Promise<void>;
   refreshTrash: () => Promise<void>;
@@ -105,6 +113,7 @@ type LibraryContextValue = {
     title: string,
     completed: boolean,
   ) => Promise<void>;
+  incrementDailyTaskPomodoro: (id: string) => Promise<void>;
   deleteDailyTask: (id: string) => Promise<void>;
   refreshOrganization: () => Promise<void>;
   createNotebook: (name: string) => Promise<void>;
@@ -234,6 +243,7 @@ const previewDailyTasks: DailyTask[] = [
     taskDate: localDateKey(),
     title: "复习 Java 并发中的线程池参数",
     completed: true,
+    pomodoroCount: 2,
     createdAt: previewTime - 2000,
     updatedAt: previewTime - 1000,
   },
@@ -242,6 +252,7 @@ const previewDailyTasks: DailyTask[] = [
     taskDate: localDateKey(),
     title: "整理今天遇到的面试问题",
     completed: false,
+    pomodoroCount: 1,
     createdAt: previewTime - 1000,
     updatedAt: previewTime - 1000,
   },
@@ -590,6 +601,18 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [desktop],
   );
 
+  const attachClipboardImage = useCallback(
+    async (noteId: string, bytes: number[], mimeType: string) => {
+      if (!desktop) throw new Error("浏览器模式不能保存剪贴板图片。");
+      return invoke<AttachmentResult>("attach_note_clipboard_image", {
+        noteId,
+        bytes,
+        mimeType,
+      });
+    },
+    [desktop],
+  );
+
   const mergeDocument = useCallback((document: NoteDocument) => {
     setNotes((current) =>
       current.map((note) => (note.id === document.id ? document : note)),
@@ -686,6 +709,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [desktop],
   );
 
+  const listFavoriteGalgameScreenshots = useCallback(async () => {
+    if (!desktop) return [];
+    return invoke<FavoriteGalgameScreenshot[]>("list_favorite_galgame_screenshots");
+  }, [desktop]);
+
+  const setGalgameScreenshotFavorite = useCallback(async (galgameId: string, screenshotId: string, favorite: boolean) => {
+    if (!desktop) throw new Error("浏览器模式不会保存截图喜欢状态。");
+    return invoke<GalgameDocument>("set_galgame_screenshot_favorite", { galgameId, screenshotId, favorite });
+  }, [desktop]);
+
   const previewLocalImage = useCallback(
     async (sourcePath: string) => {
       if (!desktop) throw new Error("浏览器模式不能读取本地图片。");
@@ -722,6 +755,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
             taskDate: localDateKey(),
             title: title.trim(),
             completed: false,
+            pomodoroCount: 0,
             createdAt: now,
             updatedAt: now,
           },
@@ -773,6 +807,29 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         return;
       }
       setDailyTasks(await invoke<DailyTask[]>("delete_daily_task", { id }));
+    },
+    [desktop],
+  );
+
+  const incrementDailyTaskPomodoro = useCallback(
+    async (id: string) => {
+      if (!desktop) {
+        setDailyTasks((current) =>
+          current.map((item) =>
+            item.id === id
+              ? {
+                  ...item,
+                  pomodoroCount: item.pomodoroCount + 1,
+                  updatedAt: Date.now(),
+                }
+              : item,
+          ),
+        );
+        return;
+      }
+      setDailyTasks(
+        await invoke<DailyTask[]>("increment_daily_task_pomodoro", { id }),
+      );
     },
     [desktop],
   );
@@ -1015,6 +1072,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setNoteState,
       moveNote,
       attachImage,
+      attachClipboardImage,
       setCover,
       updateCoverCrop,
       clearCover,
@@ -1023,6 +1081,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       permanentlyDeleteNote,
       getGalgame,
       saveGalgame,
+      listFavoriteGalgameScreenshots,
+      setGalgameScreenshotFavorite,
       previewLocalImage,
       refreshNotes,
       refreshTrash,
@@ -1032,6 +1092,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       refreshDailyTasks,
       createDailyTask,
       updateDailyTask,
+      incrementDailyTaskPomodoro,
       deleteDailyTask,
       refreshOrganization,
       createNotebook,
@@ -1077,6 +1138,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setNoteState,
       moveNote,
       attachImage,
+      attachClipboardImage,
       setCover,
       updateCoverCrop,
       clearCover,
@@ -1085,6 +1147,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       permanentlyDeleteNote,
       getGalgame,
       saveGalgame,
+      listFavoriteGalgameScreenshots,
+      setGalgameScreenshotFavorite,
       previewLocalImage,
       refreshNotes,
       refreshTrash,
@@ -1094,6 +1158,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       refreshDailyTasks,
       createDailyTask,
       updateDailyTask,
+      incrementDailyTaskPomodoro,
       deleteDailyTask,
       refreshOrganization,
       createNotebook,

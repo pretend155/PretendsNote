@@ -13,12 +13,13 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   accentColor: '#D8759A',
   density: 'comfortable',
   scenes: {
-    home: { opacity: 72, blur: 0, brightness: 95, maskColor: '#F8F5F8', maskStrength: 58, fit: 'cover' },
-    checkIn: { opacity: 88, blur: 0, brightness: 90, maskColor: '#3D3044', maskStrength: 20, fit: 'cover' },
-    galgame: { opacity: 65, blur: 0, brightness: 85, maskColor: '#F8F5F8', maskStrength: 72, fit: 'cover' },
-    bookshelf: { opacity: 72, blur: 0, brightness: 92, maskColor: '#F7F1F6', maskStrength: 55, fit: 'cover' },
-    music: { opacity: 72, blur: 0, brightness: 90, maskColor: '#30273A', maskStrength: 42, fit: 'cover' },
-    bookmarks: { opacity: 72, blur: 0, brightness: 92, maskColor: '#F7F1F6', maskStrength: 48, fit: 'cover' },
+    home: { opacity: 72, blur: 0, brightness: 95, maskColor: '#F8F5F8', maskStrength: 58, fit: 'cover', focusX: 50, focusY: 50, zoom: 1 },
+    welcome: { opacity: 100, blur: 0, brightness: 98, maskColor: '#FFF9FC', maskStrength: 12, fit: 'cover', focusX: 50, focusY: 50, zoom: 1 },
+    checkIn: { opacity: 88, blur: 0, brightness: 90, maskColor: '#3D3044', maskStrength: 20, fit: 'cover', focusX: 50, focusY: 50, zoom: 1 },
+    galgame: { opacity: 65, blur: 0, brightness: 85, maskColor: '#F8F5F8', maskStrength: 72, fit: 'cover', focusX: 50, focusY: 50, zoom: 1 },
+    bookshelf: { opacity: 72, blur: 0, brightness: 92, maskColor: '#F7F1F6', maskStrength: 55, fit: 'cover', focusX: 50, focusY: 50, zoom: 1 },
+    music: { opacity: 72, blur: 0, brightness: 90, maskColor: '#30273A', maskStrength: 42, fit: 'cover', focusX: 50, focusY: 50, zoom: 1 },
+    bookmarks: { opacity: 72, blur: 0, brightness: 92, maskColor: '#F7F1F6', maskStrength: 48, fit: 'cover', focusX: 50, focusY: 50, zoom: 1 },
   },
 }
 
@@ -57,14 +58,21 @@ export function themeVariables(accent: string): CSSProperties {
 
 export function sceneVariables(image: string, scene: SceneAppearance): CSSProperties {
   const [r, g, b] = hexToRgb(scene.maskColor)
+  const zoom = scene.zoom ?? 1
   return {
     '--scene-image': image ? `url(${image})` : 'none',
     '--scene-opacity': String(scene.opacity / 100),
     '--scene-blur': `${scene.blur}px`,
+    '--scene-bleed': `${scene.blur * 2}px`,
     '--scene-brightness': `${scene.brightness}%`,
     '--scene-mask': `${r},${g},${b}`,
     '--scene-mask-strength': String(scene.maskStrength / 100),
     '--scene-fit': scene.fit,
+    '--scene-position': `${scene.focusX ?? 50}% ${scene.focusY ?? 50}%`,
+    '--scene-focus-x': `${scene.focusX ?? 50}%`,
+    '--scene-focus-y': `${scene.focusY ?? 50}%`,
+    '--scene-zoom': String(zoom),
+    '--scene-transform': Math.abs(zoom - 1) < 0.001 ? 'none' : `scale(${zoom})`,
   } as CSSProperties
 }
 

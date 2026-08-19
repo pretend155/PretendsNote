@@ -23,6 +23,7 @@ import { buildNoteTimeline } from "../noteTimeline";
 
 export function NotesPage() {
   const location = useLocation();
+  const returnTo = `${location.pathname}${location.search}`;
   const { background, appearance } = usePreferences();
   const { notes, desktop, moveNoteToTrash, setNoteState } = useLibrary();
   const [view, setView] = useState<"all" | "favorite" | "timeline">("all");
@@ -377,6 +378,7 @@ export function NotesPage() {
                           onState={desktop ? changeState : undefined}
                           searchSnippet={searchHits[note.id]}
                           searchQuery={search}
+                          returnTo={returnTo}
                         />
                       </div>
                     ))}
@@ -398,6 +400,7 @@ export function NotesPage() {
               onState={desktop ? changeState : undefined}
               searchSnippet={searchHits[note.id]}
               searchQuery={search}
+              returnTo={returnTo}
             />
           ))}
         </div>
