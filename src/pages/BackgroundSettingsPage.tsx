@@ -18,6 +18,8 @@ import {
   SwatchBook,
   Bookmark,
   Network,
+  Palette,
+  Wand2,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
@@ -35,6 +37,7 @@ import {
   themeVariables,
 } from "../appearance";
 import type { AppearanceSettings, MusicVisualSettings, SceneAppearance } from "../types";
+import { THEME_SKINS } from "../themeSkin";
 import { CroppedImage, ImageCropDialog, type CropValues } from "../components/ImageCropDialog";
 
 type SceneKind = BackgroundKind | "welcome";
@@ -78,6 +81,10 @@ export function BackgroundSettingsPage() {
     bookmarksBackground,
     knowledgeMapBackground,
     appearance,
+    themeSkin,
+    setThemeSkin,
+    ambientEffects,
+    setAmbientEffects,
     saveAppearance,
     saveBackground,
     refreshAppearance,
@@ -298,8 +305,65 @@ export function BackgroundSettingsPage() {
     <div className="settings-page background-settings-page" style={themeVariables(draft.accentColor)}>
       <button className="back-link" onClick={() => navigate("/settings")}><ArrowLeft size={16} />返回设置</button>
       <header className="page-heading diy-background-heading">
-        <div><p>DIY Background</p><h1>外观与背景</h1><span>先定书房的主色，再为每个场景调出舒服的光线。</span></div>
+        <div><p>DIY Background</p><h1>外观与背景</h1><span>先定书房的皮肤与主色，再为每个场景调出舒服的光线。</span></div>
       </header>
+
+      <section className="appearance-console v2-skin-console">
+        <header className="appearance-section-heading">
+          <span className="appearance-icon"><Palette size={18} /></span>
+          <div><p className="setting-label">Atmosphere skin</p><h2>整站主题皮肤与氛围特效</h2><span>一键切换明暗氛围皮肤，粒子飘落与 3D 光影随你随时开关。</span></div>
+        </header>
+        <div className="v2-skin-cards">
+          {THEME_SKINS.map((skin) => (
+            <button
+              key={skin.id}
+              type="button"
+              className={`v2-skin-card ${themeSkin === skin.id ? "active" : ""}`}
+              onClick={() => setThemeSkin(skin.id)}
+            >
+              <div className="v2-skin-card-preview" data-preview-skin={skin.id}>
+                <span className="preview-bar" />
+                <span className="preview-body">
+                  <i style={{ background: skin.swatches[1] }} />
+                  <i style={{ background: skin.swatches[2] }} />
+                </span>
+              </div>
+              <div className="v2-skin-card-info">
+                <strong>{skin.name} {themeSkin === skin.id && <Check size={14} />}</strong>
+                <span>{skin.subtitle}</span>
+              </div>
+            </button>
+          ))}
+        </div>
+        <div className="v2-ambient-toggles">
+          <label>
+            <span><Wand2 size={15} /> 开启氛围光晕与特效总开关</span>
+            <input
+              type="checkbox"
+              checked={ambientEffects.enabled}
+              onChange={(event) => setAmbientEffects({ ...ambientEffects, enabled: event.target.checked })}
+            />
+          </label>
+          <label>
+            <span><Sparkles size={15} /> Canvas 粒子（樱花 / 星尘 / 极光）</span>
+            <input
+              type="checkbox"
+              checked={ambientEffects.particles}
+              disabled={!ambientEffects.enabled}
+              onChange={(event) => setAmbientEffects({ ...ambientEffects, particles: event.target.checked })}
+            />
+          </label>
+          <label>
+            <span><SwatchBook size={15} /> 3D 卡片微倾与光标镜面流光</span>
+            <input
+              type="checkbox"
+              checked={ambientEffects.cardTilt}
+              disabled={!ambientEffects.enabled}
+              onChange={(event) => setAmbientEffects({ ...ambientEffects, cardTilt: event.target.checked })}
+            />
+          </label>
+        </div>
+      </section>
 
       <section className="appearance-console film-panel">
         <header className="appearance-section-heading">

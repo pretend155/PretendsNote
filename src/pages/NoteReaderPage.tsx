@@ -9,6 +9,7 @@ import {
   ListTree,
   Pencil,
   Settings2,
+  Share2,
   X,
   Heart,
   Pin,
@@ -31,6 +32,7 @@ import type { NoteDocument, ReaderSettings, ReadingProgress } from "../types";
 import { nextBackTopVisibility } from "../readerScroll";
 import { releaseTextInteraction } from "../interaction";
 import { ReaderAnnotations } from "../components/ReaderAnnotations";
+import { ShareCardDialog } from "../components/ShareCardDialog";
 
 const browserProgressKey = (id: string) => `pretend-reader-progress:${id}`;
 
@@ -44,7 +46,7 @@ export function NoteReaderPage() {
   } | null;
   const returnTo = routeState?.returnTo || "/notes";
   const { desktop, getNote, notes, setNoteState } = useLibrary();
-  const { readerSettings, saveReaderSettings, reduceMotion } = usePreferences();
+  const { readerSettings, saveReaderSettings, reduceMotion, nickname } = usePreferences();
   const [note, setNote] = useState<NoteDocument | null>(null);
   const [error, setError] = useState("");
   const [focusMode, setFocusMode] = useState(false);
@@ -62,6 +64,8 @@ export function NoteReaderPage() {
   const [annotationMode, setAnnotationMode] = useState(false);
   const [annotationsVisible, setAnnotationsVisible] = useState(true);
   const [annotationCount, setAnnotationCount] = useState(0);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareInitialExcerpt, setShareInitialExcerpt] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
   const markdownRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef(0);
@@ -447,6 +451,21 @@ export function NoteReaderPage() {
             {focusMode ? "普通阅读" : "专注阅读"}
           </button>
           <button
+            onClick={() => {
+              const selectedText = window.getSelection()?.toString().trim() || "";
+              const fallback = (note.content || "")
+                .replace(/[#>*`~\[\]!()]+/g, "")
+                .replace(/\s+/g, " ")
+                .trim()
+                .slice(0, 180);
+              setShareInitialExcerpt(selectedText || fallback);
+              setShareOpen(true);
+            }}
+          >
+            <Share2 size={15} />
+            导出美图
+          </button>
+          <button
             className="primary-button compact"
             onClick={() => navigate(`/editor/${note.id}`, { state: { returnTo } })}
           >
@@ -728,6 +747,19 @@ export function NoteReaderPage() {
           <ChevronsUp size={19} />
         </button>,
         document.body,
+      )}
+      {shareOpen && (
+        <ShareCardDialog
+          mode="note"
+          title={note.title}
+          subtitle={`${note.notebook} · ${note.category}`}
+          tags={note.tags}
+          dateText={new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium" }).format(new Date(note.updatedAt))}
+          coverUrl={note.coverPath ? convertFileSrc(note.coverPath) : undefined}
+          initialExcerpt={shareInitialExcerpt}
+          nickname={nickname}
+          onClose={() => setShareOpen(false)}
+        />
       )}
     </div>
   );

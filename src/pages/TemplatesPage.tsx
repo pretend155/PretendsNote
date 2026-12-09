@@ -16,6 +16,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useNavigate } from "react-router-dom";
 import { useLibrary } from "../library";
+import { OverlayPortal } from "../components/OverlayPortal";
 import type { NoteTemplate, SaveTemplateInput } from "../types";
 
 const emptyDraft = (): SaveTemplateInput => ({
@@ -217,7 +218,8 @@ export function TemplatesPage() {
         </main>
       </div>
       {deleteTarget && (
-        <div className="confirm-backdrop">
+        <OverlayPortal lockScroll>
+          <div className="confirm-backdrop">
           <section
             className="delete-confirm"
             role="alertdialog"
@@ -254,6 +256,7 @@ export function TemplatesPage() {
             </footer>
           </section>
         </div>
+        </OverlayPortal>
       )}
     </div>
   );

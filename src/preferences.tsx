@@ -7,6 +7,15 @@ import { cloneAppearance, DEFAULT_APPEARANCE } from './appearance'
 import { DEFAULT_READER_SETTINGS } from './reader'
 import { DEFAULT_ASSISTANT_SETTINGS } from './assistant'
 import { loadMusicEffects, normalizeMusicEffects, type MusicEffectsSettings } from './musicEffects'
+import {
+  loadAmbientEffects,
+  loadThemeSkin,
+  saveAmbientEffects,
+  saveThemeSkin,
+  themeSkinMode,
+  type AmbientEffectsSettings,
+  type ThemeSkinId,
+} from './themeSkin'
 
 export type BackgroundKind = 'home' | 'checkIn' | 'galgame' | 'bookshelf' | 'music' | 'bookmarks' | 'knowledgeMap'
 
@@ -27,6 +36,8 @@ type Preferences = {
   assistantSettings: AssistantSettings
   assistantSettingsLoaded: boolean
   musicEffects: MusicEffectsSettings
+  themeSkin: ThemeSkinId
+  ambientEffects: AmbientEffectsSettings
   saveBackground: (kind: BackgroundKind, sourcePath: string | null) => Promise<void>
   setPreviewBackground: (kind: BackgroundKind, value: string) => void
   refreshBackgrounds: () => Promise<void>
@@ -42,6 +53,8 @@ type Preferences = {
   previewAssistantSettings: (value: AssistantSettings) => void
   refreshAssistantSettings: () => Promise<void>
   setMusicEffects: (value: MusicEffectsSettings) => void
+  setThemeSkin: (value: ThemeSkinId) => void
+  setAmbientEffects: (value: AmbientEffectsSettings) => void
 }
 
 const PreferencesContext = createContext<Preferences | null>(null)
@@ -77,6 +90,13 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [assistantSettings, setAssistantSettings] = useState<AssistantSettings>(DEFAULT_ASSISTANT_SETTINGS)
   const [assistantSettingsLoaded, setAssistantSettingsLoaded] = useState(false)
   const [musicEffects, setMusicEffectsState] = useState(loadMusicEffects)
+  const [themeSkin, setThemeSkinState] = useState<ThemeSkinId>(() => loadThemeSkin())
+  const [ambientEffects, setAmbientEffectsState] = useState<AmbientEffectsSettings>(() => loadAmbientEffects())
+
+  useEffect(() => {
+    document.documentElement.dataset.themeSkin = themeSkin
+    document.documentElement.style.colorScheme = themeSkinMode(themeSkin)
+  }, [themeSkin])
 
   const apply = useCallback((value: PageBackgrounds) => {
     const next = urls(value)
@@ -206,6 +226,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     assistantSettings,
     assistantSettingsLoaded,
     musicEffects,
+    themeSkin,
+    ambientEffects,
     saveBackground,
     setPreviewBackground,
     refreshBackgrounds,
@@ -228,7 +250,13 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       setReduceMotionState(value)
       localStorage.setItem('pretends-note-reduce-motion', String(value))
     },
-  }), [appearance, assistantSettings, assistantSettingsLoaded, avatar, background, bookmarksBackground, bookshelfBackground, checkInBackground, galgameBackground, knowledgeMapBackground, musicBackground, musicEffects, nickname, previewAssistantSettings, readerSettings, reduceMotion, refreshAppearance, refreshAssistantSettings, refreshBackgrounds, refreshProfile, refreshReaderSettings, saveAppearance, saveAssistantSettings, saveBackground, saveProfile, saveReaderSettings, saveShortcuts, setPreviewBackground, shortcuts])
+    setThemeSkin(value) {
+      setThemeSkinState(saveThemeSkin(value))
+    },
+    setAmbientEffects(value) {
+      setAmbientEffectsState(saveAmbientEffects(value))
+    },
+  }), [ambientEffects, appearance, assistantSettings, assistantSettingsLoaded, avatar, background, bookmarksBackground, bookshelfBackground, checkInBackground, galgameBackground, knowledgeMapBackground, musicBackground, musicEffects, nickname, previewAssistantSettings, readerSettings, reduceMotion, refreshAppearance, refreshAssistantSettings, refreshBackgrounds, refreshProfile, refreshReaderSettings, saveAppearance, saveAssistantSettings, saveBackground, saveProfile, saveReaderSettings, saveShortcuts, setPreviewBackground, shortcuts, themeSkin])
 
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>
 }

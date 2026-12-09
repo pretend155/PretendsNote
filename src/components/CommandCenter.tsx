@@ -15,6 +15,7 @@ import {
 } from "../shortcuts";
 import { usePreferences } from "../preferences";
 import { useMusicPlayer } from "../musicPlayer";
+import { OverlayPortal } from "./OverlayPortal";
 
 type Overlay = "quick" | "commands" | null;
 type PaletteCommand = {
@@ -315,7 +316,16 @@ export function CommandCenter() {
         );
     }
     window.addEventListener("keydown", keyboard);
-    return () => window.removeEventListener("keydown", keyboard);
+    const onOpenEvent = (event: Event) => {
+      if (isBlockedByDialog()) return;
+      const mode = (event as CustomEvent<{ mode?: "quick" | "commands" }>).detail?.mode || "quick";
+      open(mode);
+    };
+    window.addEventListener("pretend:open-command-center", onOpenEvent);
+    return () => {
+      window.removeEventListener("keydown", keyboard);
+      window.removeEventListener("pretend:open-command-center", onOpenEvent);
+    };
   }, [adjacent, current?.title, desktop, editor, navigate, overlay, playing, shortcuts, togglePlay]);
 
   function overlayKey(event: ReactKeyboardEvent<HTMLInputElement>) {
@@ -345,12 +355,13 @@ export function CommandCenter() {
 
   if (!overlay) return null;
   return (
-    <div
-      className="index-drawer-backdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) close();
-      }}
-    >
+    <OverlayPortal lockScroll>
+      <div
+        className="index-drawer-backdrop"
+        onMouseDown={(event) => {
+          if (event.target === event.currentTarget) close();
+        }}
+      >
       <section
         className="index-drawer"
         role="dialog"
@@ -454,6 +465,7 @@ export function CommandCenter() {
           <small>↑↓ 选择 · Enter 执行</small>
         </footer>
       </section>
-    </div>
+      </div>
+    </OverlayPortal>
   );
 }

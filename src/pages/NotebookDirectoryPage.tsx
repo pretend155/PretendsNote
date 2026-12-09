@@ -17,6 +17,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { CroppedImage } from "../components/ImageCropDialog";
 import { NewNoteMenu } from "../components/NewNoteMenu";
 import { AnimeSelect } from "../components/AnimeSelect";
+import { OverlayPortal } from "../components/OverlayPortal";
 import { releaseTextInteraction } from "../interaction";
 
 type DialogState =
@@ -270,7 +271,8 @@ export function NotebookDirectoryPage() {
         </div>
       )}
       {managerOpen && (
-        <div className="confirm-backdrop">
+        <OverlayPortal lockScroll>
+          <div className="confirm-backdrop">
           <section
             className="category-manager-dialog"
             role="dialog"
@@ -345,9 +347,11 @@ export function NotebookDirectoryPage() {
             </footer>
           </section>
         </div>
+        </OverlayPortal>
       )}
       {dialog && (
-        <div className="confirm-backdrop">
+        <OverlayPortal lockScroll>
+          <div className="confirm-backdrop">
           <section
             className="organization-dialog"
             role="dialog"
@@ -400,6 +404,7 @@ export function NotebookDirectoryPage() {
             </footer>
           </section>
         </div>
+        </OverlayPortal>
       )}
     </div>
   );

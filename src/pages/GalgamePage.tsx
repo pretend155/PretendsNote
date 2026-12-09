@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, CalendarDays, Clock3, Edit3, Gamepad2, Image as ImageIcon, ImagePlus, LoaderCircle, Save, Star, Trash2, X } from 'lucide-react'
+import { ArrowLeft, CalendarDays, Clock3, Edit3, Gamepad2, Image as ImageIcon, ImagePlus, LoaderCircle, Save, Share2, Star, Trash2, X } from 'lucide-react'
 import { useBlocker, useNavigate, useParams } from 'react-router-dom'
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -7,11 +7,14 @@ import { open } from '@tauri-apps/plugin-dialog'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useLibrary } from '../library'
+import { usePreferences } from '../preferences'
 import type { GalgameDocument, SaveGalgameInput } from '../types'
 import { CharacterPanel, ScreenshotPanel, type CharacterDraft, type ScreenshotDraft } from '../components/GalgameMedia'
 import { CroppedImage, ImageCropDialog, type CropValues } from '../components/ImageCropDialog'
 import { AnimeSelect } from '../components/AnimeSelect'
 import { GalgameArtbook } from '../components/GalgameArtbook'
+import { OverlayPortal } from '../components/OverlayPortal'
+import { ShareCardDialog } from '../components/ShareCardDialog'
 
 type Tab = 'overview' | 'characters' | 'screenshots' | 'review'
 type Draft = {
@@ -69,6 +72,7 @@ export function GalgamePage() {
   const { id = 'new' } = useParams()
   const navigate = useNavigate()
   const { desktop, getGalgame, saveGalgame, refreshGalgames } = useLibrary()
+  const { nickname } = usePreferences()
   const isNew = id === 'new'
   const [record, setRecord] = useState<GalgameDocument | null>(null)
   const [draft, setDraft] = useState<Draft>(blankDraft)
@@ -88,6 +92,7 @@ export function GalgamePage() {
   const [screenshots, setScreenshots] = useState<ScreenshotDraft[]>([])
   const [leaveTarget, setLeaveTarget] = useState<'cancel' | 'close' | null>(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [shareOpen, setShareOpen] = useState(false)
   const [showRecovery, setShowRecovery] = useState(false)
   const [recovery, setRecovery] = useState<RecoverableDraft | null>(null)
   const [stagingCount, setStagingCount] = useState(0)
@@ -399,9 +404,10 @@ export function GalgamePage() {
   const displayBackground = backgroundPreview || (backgroundSourcePath ? convertFileSrc(backgroundSourcePath) : '') || (record?.backgroundPath ? convertFileSrc(record.backgroundPath) : '')
   const view = record || { ...draft, id: '', coverPath: null, backgroundPath: null, coverFocusX: coverCrop.focusX, coverFocusY: coverCrop.focusY, coverZoom: coverCrop.zoom, startDate: draft.startDate || null, completionDate: draft.completionDate || null, playtimeHours: optionalNumber(draft.playtimeHours), score: optionalNumber(draft.score), review: draft.review }
   const tabs: { id: Tab; label: string }[] = [{ id: 'overview', label: '概览' }, { id: 'characters', label: `喜爱角色 ${characters.length || ''}`.trim() }, { id: 'screenshots', label: `游戏截图 ${screenshots.length || ''}`.trim() }, { id: 'review', label: '感想与长评' }]
+  const shareExcerpt = (view.review || '').replace(/[#>*`~\[\]]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 180)
 
   return <div className={`galgame-page ${editing ? 'editing' : ''}`}>
-    <div className="galgame-actions"><button className="icon-text-button" onClick={() => requestLeave('/galgames')}><ArrowLeft size={17} />返回档案列表</button><div>{(editing || saveStatus) && <span className="galgame-save-indicator" role="status">{saving ? '正在保存…' : saveStatus || (dirty ? '有未保存修改' : '')}</span>}{editing ? <><button className="secondary-button compact" onClick={cancelEditing} disabled={saving}><X size={15} />取消</button><button className="primary-button compact" onClick={() => void save()} disabled={saving || !desktop || stagingCount > 0 || showRecovery} title="Ctrl+S">{saving ? <LoaderCircle className="spin" size={15} /> : <Save size={15} />}保存档案</button></> : <><button className="danger-outline-button compact" onClick={() => setDeleteOpen(true)} disabled={!desktop || saving}><Trash2 size={14} />移到回收站</button><button className="secondary-button compact" disabled={saving} onClick={() => { if (recovery) setShowRecovery(true); else { setEditing(true); setDirty(false) } }}><Edit3 size={15} />编辑档案</button></>}</div></div>
+    <div className="galgame-actions"><button className="icon-text-button" onClick={() => requestLeave('/galgames')}><ArrowLeft size={17} />返回档案列表</button><div>{(editing || saveStatus) && <span className="galgame-save-indicator" role="status">{saving ? '正在保存…' : saveStatus || (dirty ? '有未保存修改' : '')}</span>}{editing ? <><button className="secondary-button compact" onClick={cancelEditing} disabled={saving}><X size={15} />取消</button><button className="primary-button compact" onClick={() => void save()} disabled={saving || !desktop || stagingCount > 0 || showRecovery} title="Ctrl+S">{saving ? <LoaderCircle className="spin" size={15} /> : <Save size={15} />}保存档案</button></> : <><button className="secondary-button compact" onClick={() => setShareOpen(true)}><Share2 size={14} />分享美图</button><button className="danger-outline-button compact" onClick={() => setDeleteOpen(true)} disabled={!desktop || saving}><Trash2 size={14} />移到回收站</button><button className="secondary-button compact" disabled={saving} onClick={() => { if (recovery) setShowRecovery(true); else { setEditing(true); setDirty(false) } }}><Edit3 size={15} />编辑档案</button></>}</div></div>
     {coverCropTarget && <ImageCropDialog image={coverCropTarget.image} title="调整游戏封面" description="16:9 构图会同步用于档案列表、首页与详情页" aspectRatio="16 / 9" value={coverCropTarget.value} onCancel={() => setCoverCropTarget(null)} onConfirm={value => { if (coverCropTarget.sourcePath) { setCoverSourcePath(coverCropTarget.sourcePath); setCoverPreview(coverCropTarget.image) } setCoverCrop(value); markDirty(); setCoverCropTarget(null) }} />}
     {!editing ? <GalgameArtbook name={view.name} originalName={view.originalName} publisher={view.publisher} status={view.status} score={view.score} playtimeHours={view.playtimeHours} completionDate={view.completionDate} cover={displayCover} background={displayBackground} crop={coverCrop} /> : <section className="galgame-hero" style={{ backgroundImage: displayBackground ? `linear-gradient(90deg, rgba(37,31,52,.93), rgba(51,41,66,.68) 58%, rgba(41,34,52,.36)), url(${displayBackground})` : undefined }}>
       <div className="game-cover-column"><button type="button" className={`game-cover ${displayCover ? 'has-image' : ''}`} onClick={() => editing && chooseVisual('cover')} disabled={!editing} aria-label={editing ? '选择游戏封面' : '游戏封面'}>{displayCover ? <CroppedImage src={displayCover} value={coverCrop} alt="游戏封面预览" /> : <><Gamepad2 size={28} /><span>{editing ? '选择封面' : view.name.slice(0, 2) || 'VN'}</span></>}{editing && <i><ImagePlus size={14} />更换封面</i>}</button>{editing && displayCover && <button className="cover-adjust-button" onClick={() => setCoverCropTarget({ image: displayCover, value: coverCrop })}>调整封面裁切</button>}</div>
@@ -416,8 +422,24 @@ export function GalgamePage() {
       {tab === 'screenshots' && <ScreenshotPanel galgameId={record?.id} screenshots={screenshots} onChange={setScreenshots} editing={editing} stageImage={stageImage} onDirty={markDirty} onError={setError} />}
       {tab === 'review' && (editing ? <div className="galgame-review-editor"><section><div className="pane-label">Markdown 长评</div><textarea value={draft.review} onChange={event => change('review', event.target.value)} placeholder="# 写下通关后的感想…" /></section><section><div className="pane-label">实时预览</div><article className="markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]}>{draft.review || '*还没有填写感想与长评。*'}</ReactMarkdown></article></section></div> : <article className="review-paper markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]}>{view.review || '*还没有填写感想与长评。*'}</ReactMarkdown></article>)}
     </section>
-    {asksToLeave && <div className="confirm-backdrop"><section className="location-confirm" role="alertdialog" aria-modal="true" aria-label="处理未保存的档案修改"><h2>还有未保存的修改</h2><p className="confirm-copy">保存后离开，或返回继续编辑。</p>{error && <p className="galgame-error" role="alert">{error}</p>}<footer><button className="secondary-button" onClick={dismissLeave}>继续编辑</button><button className="danger-outline-button" disabled={saving || stagingCount > 0} onClick={() => void confirmDiscard()}>放弃修改</button><button className="primary-button" disabled={saving || stagingCount > 0} onClick={() => void save(true)}>保存并离开</button></footer></section></div>}
-    {showRecovery && recovery && <div className="confirm-backdrop"><section className="location-confirm" role="alertdialog" aria-modal="true" aria-label="恢复档案草稿"><h2>发现未提交的档案草稿</h2><p className="confirm-copy">可以接着上次的编辑，也可以先查看已保存版本。</p><footer><button className="secondary-button" onClick={() => { setShowRecovery(false); setEditing(false); if (isNew) navigate('/galgames', { replace: true }) }}>暂不恢复</button><button className="primary-button" onClick={restoreDraft}>恢复草稿</button></footer></section></div>}
-    {deleteOpen && <div className="confirm-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !saving) setDeleteOpen(false) }}><section className="delete-confirm" role="alertdialog" aria-modal="true"><span className="delete-confirm-icon"><Trash2 size={20} /></span><p>Move archive</p><h2>将《{record?.name}》移到回收站？</h2><div className="delete-confirm-copy">档案记录、角色图片、封面、背景和截图会一起保留 30 天，期间可以完整恢复。</div><footer><button className="secondary-button" onClick={() => setDeleteOpen(false)} disabled={saving}>取消</button><button className="danger-button" onClick={() => void moveToTrash()} disabled={saving}>{saving ? <LoaderCircle className="spin" size={16} /> : <Trash2 size={16} />}移到回收站</button></footer></section></div>}
+    {asksToLeave && <OverlayPortal lockScroll><div className="confirm-backdrop"><section className="location-confirm" role="alertdialog" aria-modal="true" aria-label="处理未保存的档案修改"><h2>还有未保存的修改</h2><p className="confirm-copy">保存后离开，或返回继续编辑。</p>{error && <p className="galgame-error" role="alert">{error}</p>}<footer><button className="secondary-button" onClick={dismissLeave}>继续编辑</button><button className="danger-outline-button" disabled={saving || stagingCount > 0} onClick={() => void confirmDiscard()}>放弃修改</button><button className="primary-button" disabled={saving || stagingCount > 0} onClick={() => void save(true)}>保存并离开</button></footer></section></div></OverlayPortal>}
+    {showRecovery && recovery && <OverlayPortal lockScroll><div className="confirm-backdrop"><section className="location-confirm" role="alertdialog" aria-modal="true" aria-label="恢复档案草稿"><h2>发现未提交的档案草稿</h2><p className="confirm-copy">可以接着上次的编辑，也可以先查看已保存版本。</p><footer><button className="secondary-button" onClick={() => { setShowRecovery(false); setEditing(false); if (isNew) navigate('/galgames', { replace: true }) }}>暂不恢复</button><button className="primary-button" onClick={restoreDraft}>恢复草稿</button></footer></section></div></OverlayPortal>}
+    {deleteOpen && <OverlayPortal lockScroll><div className="confirm-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !saving) setDeleteOpen(false) }}><section className="delete-confirm" role="alertdialog" aria-modal="true"><span className="delete-confirm-icon"><Trash2 size={20} /></span><p>Move archive</p><h2>将《{record?.name}》移到回收站？</h2><div className="delete-confirm-copy">档案记录、角色图片、封面、背景和截图会一起保留 30 天，期间可以完整恢复。</div><footer><button className="secondary-button" onClick={() => setDeleteOpen(false)} disabled={saving}>取消</button><button className="danger-button" onClick={() => void moveToTrash()} disabled={saving}>{saving ? <LoaderCircle className="spin" size={16} /> : <Trash2 size={16} />}移到回收站</button></footer></section></div></OverlayPortal>}
+    {shareOpen && (
+      <ShareCardDialog
+        mode="galgame"
+        title={view.name || '未命名作品'}
+        subtitle={view.originalName || undefined}
+        publisher={view.publisher || undefined}
+        status={view.status}
+        score={view.score}
+        playtimeHours={view.playtimeHours}
+        completionDate={view.completionDate}
+        coverUrl={displayCover || displayBackground || undefined}
+        initialExcerpt={shareExcerpt}
+        nickname={nickname}
+        onClose={() => setShareOpen(false)}
+      />
+    )}
   </div>
 }

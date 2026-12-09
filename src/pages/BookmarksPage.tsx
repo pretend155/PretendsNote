@@ -21,6 +21,7 @@ import { sceneVariables } from "../appearance";
 import { useLibrary } from "../library";
 import { usePreferences } from "../preferences";
 import { AnimeSelect } from "../components/AnimeSelect";
+import { OverlayPortal } from "../components/OverlayPortal";
 import type { Bookmark, SaveBookmarkInput } from "../types";
 
 const previewBookmarks: Bookmark[] = [
@@ -523,12 +524,13 @@ export function BookmarksPage() {
       )}
 
       {draft && (
-        <div
-          className="bookmark-drawer-backdrop"
-          onMouseDown={(event) =>
-            event.target === event.currentTarget && !working && setDraft(null)
-          }
-        >
+        <OverlayPortal lockScroll>
+          <div
+            className="bookmark-drawer-backdrop"
+            onMouseDown={(event) =>
+              event.target === event.currentTarget && !working && setDraft(null)
+            }
+          >
           <section
             className="bookmark-drawer"
             role="dialog"
@@ -712,9 +714,11 @@ export function BookmarksPage() {
             </footer>
           </section>
         </div>
+        </OverlayPortal>
       )}
       {deleteTarget && (
-        <div className="confirm-backdrop">
+        <OverlayPortal lockScroll>
+          <div className="confirm-backdrop">
           <section
             className="delete-confirm"
             role="alertdialog"
@@ -751,6 +755,7 @@ export function BookmarksPage() {
             </footer>
           </section>
         </div>
+        </OverlayPortal>
       )}
     </div>
   );

@@ -21,6 +21,7 @@ import {
 } from "../components/ImageCropDialog";
 import type { NotebookIndex } from "../types";
 import { sceneVariables } from "../appearance";
+import { OverlayPortal } from "../components/OverlayPortal";
 
 type NameDialog =
   | { kind: "create" }
@@ -329,7 +330,8 @@ export function NotebooksPage() {
         </div>
       )}
       {dialog && (
-        <div className="confirm-backdrop">
+        <OverlayPortal lockScroll>
+          <div className="confirm-backdrop">
           <section
             className="organization-dialog"
             role="dialog"
@@ -390,6 +392,7 @@ export function NotebooksPage() {
             </footer>
           </section>
         </div>
+        </OverlayPortal>
       )}
       {crop && (
         <ImageCropDialog

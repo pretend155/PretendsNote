@@ -4,6 +4,7 @@ import {
   BookHeart,
   Bookmark,
   CalendarCheck,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -13,13 +14,18 @@ import {
   Home,
   GripHorizontal,
   Library,
+  MoonStar,
   Music2,
   Network,
+  Palette,
   Pause,
   Play,
+  Search,
   SkipBack,
   SkipForward,
   Sparkles,
+  Sun,
+  Wand2,
   Maximize2,
   Minus,
   Settings,
@@ -27,6 +33,7 @@ import {
   Undo2,
   X,
 } from "lucide-react";
+import { motion } from "motion/react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { usePreferences } from "../preferences";
 import { CommandCenter } from "./CommandCenter";
@@ -34,6 +41,9 @@ import { RouteErrorBoundary } from "./RouteErrorBoundary";
 import { themeVariables } from "../appearance";
 import { useMusicPlayer } from "../musicPlayer";
 import { StudyAssistant } from "./StudyAssistant";
+import { AmbientBackdrop } from "./AmbientBackdrop";
+import { OverlayPortal } from "./OverlayPortal";
+import { THEME_SKINS, type ThemeSkinId } from "../themeSkin";
 import { useLibrary } from "../library";
 import {
   parseNoteRoute,
@@ -42,12 +52,15 @@ import {
 } from "../noteRecall";
 import { releaseTextInteraction } from "../interaction";
 
-const navItems = [
+const workspaceNavItems = [
   { label: "首页", icon: Home, to: "/" },
   { label: "全部笔记", icon: FileText, to: "/notes" },
   { label: "笔记本", icon: Library, to: "/notebooks" },
   { label: "网址收藏", icon: Bookmark, to: "/bookmarks" },
   { label: "知识地图", icon: Network, to: "/knowledge-maps" },
+];
+
+const leisureNavItems = [
   { label: "Galgame", icon: Gamepad2, to: "/galgames" },
   { label: "学习打卡", icon: CalendarCheck, to: "/check-in" },
   { label: "音乐室", icon: Music2, to: "/music" },
@@ -72,8 +85,17 @@ const titles: Record<string, string> = {
   "/trash": "回收站",
 };
 
+function SkinIcon({ skin }: { skin: ThemeSkinId }) {
+  if (skin === "starry-night") return <MoonStar size={14} />;
+  if (skin === "aurora-prism") return <Sparkles size={14} />;
+  return <Sun size={14} />;
+}
+
 function TitleBar() {
   const location = useLocation();
+  const { themeSkin, setThemeSkin, ambientEffects, setAmbientEffects, shortcuts } = usePreferences();
+  const [skinMenuOpen, setSkinMenuOpen] = useState(false);
+  const currentSkinMeta = THEME_SKINS.find((item) => item.id === themeSkin) || THEME_SKINS[0];
   const title =
     Object.entries(titles).find(([key]) =>
       key === "/"
@@ -85,11 +107,11 @@ function TitleBar() {
       ? getCurrentWindow()
       : null;
   const startWindowDrag = (event: ReactMouseEvent<HTMLElement>) => {
-    if (event.button !== 0 || (event.target as HTMLElement).closest(".window-controls")) return;
+    if (event.button !== 0 || (event.target as HTMLElement).closest(".window-controls, .titlebar-tools")) return;
     void desktopWindow?.startDragging();
   };
   const toggleWindowMaximize = (event: ReactMouseEvent<HTMLElement>) => {
-    if ((event.target as HTMLElement).closest(".window-controls")) return;
+    if ((event.target as HTMLElement).closest(".window-controls, .titlebar-tools")) return;
     void desktopWindow?.toggleMaximize();
   };
   return (
@@ -100,28 +122,106 @@ function TitleBar() {
       <div className="titlebar-page">
         {title}
       </div>
-      <div className="window-controls" aria-label="窗口控制">
-        <button
-          type="button"
-          aria-label="最小化"
-          onClick={() => desktopWindow?.minimize()}
-        >
-          <Minus size={15} />
-        </button>
-        <button
-          type="button"
-          aria-label="最大化或还原"
-          onClick={() => desktopWindow?.toggleMaximize()}
-        >
-          <Maximize2 size={14} />
-        </button>
-        <button
-          type="button"
-          aria-label="关闭"
-          onClick={() => desktopWindow?.close()}
-        >
-          <X size={15} />
-        </button>
+      <div className="titlebar-right">
+        <div className="titlebar-tools" aria-label="快捷视觉与搜索工具">
+          <button
+            type="button"
+            className="titlebar-search-pill"
+            onClick={() => window.dispatchEvent(new CustomEvent("pretend:open-command-center", { detail: { mode: "quick" } }))}
+            title={`快速检索笔记 (${shortcuts.quickOpen})`}
+          >
+            <Search size={13} />
+            <span>检索</span>
+            <kbd>{shortcuts.quickOpen}</kbd>
+          </button>
+          <button
+            type="button"
+            className={`titlebar-tool-btn ${skinMenuOpen ? "active" : ""}`}
+            onClick={() => setSkinMenuOpen((open) => !open)}
+            aria-label="切换主题皮肤"
+            aria-expanded={skinMenuOpen}
+            title={`当前皮肤：${currentSkinMeta.name}`}
+          >
+            <SkinIcon skin={themeSkin} />
+            <span>{currentSkinMeta.name}</span>
+          </button>
+          <button
+            type="button"
+            className={`titlebar-tool-btn icon-only ${ambientEffects.enabled ? "active" : ""}`}
+            onClick={() => setAmbientEffects({ ...ambientEffects, enabled: !ambientEffects.enabled })}
+            aria-label={ambientEffects.enabled ? "关闭氛围特效" : "开启氛围特效"}
+            title={ambientEffects.enabled ? "氛围粒子与光影：已开启" : "氛围粒子与光影：已关闭"}
+          >
+            <Wand2 size={14} />
+          </button>
+        </div>
+        {skinMenuOpen && (
+          <OverlayPortal>
+            <div className="v2-skin-popover-scrim" onMouseDown={() => setSkinMenuOpen(false)}>
+              <section
+                className="v2-skin-popover"
+                role="dialog"
+                aria-label="选择主题皮肤"
+                onMouseDown={(event) => event.stopPropagation()}
+              >
+                <header>
+                  <div>
+                    <p>Visual Atmosphere</p>
+                    <h3>切换书房皮肤</h3>
+                  </div>
+                  <Palette size={16} />
+                </header>
+                <div className="v2-skin-list">
+                  {THEME_SKINS.map((skin) => (
+                    <button
+                      key={skin.id}
+                      type="button"
+                      className={themeSkin === skin.id ? "active" : ""}
+                      onClick={() => {
+                        setThemeSkin(skin.id);
+                        setSkinMenuOpen(false);
+                      }}
+                    >
+                      <span className="v2-skin-swatches" aria-hidden="true">
+                        {skin.swatches.map((hex) => (
+                          <i key={hex} style={{ background: hex }} />
+                        ))}
+                      </span>
+                      <span className="v2-skin-copy">
+                        <strong>{skin.name}</strong>
+                        <small>{skin.subtitle}</small>
+                      </span>
+                      {themeSkin === skin.id && <Check size={15} className="v2-skin-check" />}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            </div>
+          </OverlayPortal>
+        )}
+        <div className="window-controls" aria-label="窗口控制">
+          <button
+            type="button"
+            aria-label="最小化"
+            onClick={() => desktopWindow?.minimize()}
+          >
+            <Minus size={15} />
+          </button>
+          <button
+            type="button"
+            aria-label="最大化或还原"
+            onClick={() => desktopWindow?.toggleMaximize()}
+          >
+            <Maximize2 size={14} />
+          </button>
+          <button
+            type="button"
+            aria-label="关闭"
+            onClick={() => desktopWindow?.close()}
+          >
+            <X size={15} />
+          </button>
+        </div>
       </div>
     </header>
   );
@@ -227,8 +327,13 @@ export function AppShell() {
     state: unknown;
     expiresAt: number;
   } | null>(null);
-  const { reduceMotion, nickname, avatar, appearance } = usePreferences();
+  const { reduceMotion, nickname, avatar, appearance, themeSkin, ambientEffects, assistantSettings } = usePreferences();
   const { notes } = useLibrary();
+  const mascotDockedLeft =
+    assistantSettings.enabled &&
+    !assistantSettings.collapsed &&
+    assistantSettings.side === "left" &&
+    assistantSettings.placement !== "free";
   const routeLocation = useLocation();
   const navigate = useNavigate();
   const previousRoute = useRef(routeLocation);
@@ -293,9 +398,12 @@ export function AppShell() {
 
   return (
     <div
-      className={`app ${collapsed ? "sidebar-collapsed" : ""} ${reduceMotion ? "reduce-motion" : ""} density-${appearance.density}`}
+      className={`app ${collapsed ? "sidebar-collapsed" : ""} ${reduceMotion ? "reduce-motion" : ""} ${mascotDockedLeft ? "mascot-docked-left" : ""} density-${appearance.density}`}
+      data-theme-skin={themeSkin}
+      data-ambient={ambientEffects.enabled ? "on" : "off"}
       style={themeVariables(appearance.accentColor)}
     >
+      <AmbientBackdrop />
       <TitleBar />
       <aside
         className="sidebar"
@@ -327,7 +435,8 @@ export function AppShell() {
           {collapsed ? <ChevronRight size={17} /> : <ChevronLeft size={17} />}
         </button>
         <nav className="main-nav" aria-label="主导航">
-          {navItems.map(({ label, icon: Icon, to }) => (
+          {!collapsed && <div className="nav-group-label">工作台</div>}
+          {workspaceNavItems.map(({ label, icon: Icon, to }) => (
             <NavLink
               key={label}
               to={to}
@@ -338,8 +447,46 @@ export function AppShell() {
               }
               title={collapsed ? label : undefined}
             >
-              <Icon size={18} />
-              <span>{label}</span>
+              {({ isActive }) => (
+                <>
+                  {isActive && !reduceMotion && (
+                    <motion.span
+                      layoutId="v2-sidebar-active-pill"
+                      className="nav-active-pill"
+                      transition={{ type: "spring", stiffness: 390, damping: 32 }}
+                    />
+                  )}
+                  <Icon size={18} />
+                  <span>{label}</span>
+                </>
+              )}
+            </NavLink>
+          ))}
+          {!collapsed && <div className="nav-group-label">灵感空间</div>}
+          {leisureNavItems.map(({ label, icon: Icon, to }) => (
+            <NavLink
+              key={label}
+              to={to}
+              draggable={false}
+              end={to === "/"}
+              className={({ isActive }) =>
+                isActive ? "nav-item active" : "nav-item"
+              }
+              title={collapsed ? label : undefined}
+            >
+              {({ isActive }) => (
+                <>
+                  {isActive && !reduceMotion && (
+                    <motion.span
+                      layoutId="v2-sidebar-active-pill"
+                      className="nav-active-pill"
+                      transition={{ type: "spring", stiffness: 390, damping: 32 }}
+                    />
+                  )}
+                  <Icon size={18} />
+                  <span>{label}</span>
+                </>
+              )}
             </NavLink>
           ))}
         </nav>

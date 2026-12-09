@@ -21,6 +21,7 @@ import { NewNoteMenu } from "../components/NewNoteMenu";
 import { sceneVariables } from "../appearance";
 import { buildNoteTimeline } from "../noteTimeline";
 import { AnimeSelect } from "../components/AnimeSelect";
+import { OverlayPortal } from "../components/OverlayPortal";
 
 export function NotesPage() {
   const location = useLocation();
@@ -432,13 +433,14 @@ export function NotesPage() {
         </div>
       )}
       {deleteTarget && (
-        <div
-          className="confirm-backdrop"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !deleting)
-              setDeleteTarget(null);
-          }}
-        >
+        <OverlayPortal lockScroll>
+          <div
+            className="confirm-backdrop"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget && !deleting)
+                setDeleteTarget(null);
+            }}
+          >
           <section
             className="delete-confirm"
             role="alertdialog"
@@ -477,6 +479,7 @@ export function NotesPage() {
             </footer>
           </section>
         </div>
+        </OverlayPortal>
       )}
     </div>
   );
