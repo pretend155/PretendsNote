@@ -25,7 +25,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { sceneVariables } from "../appearance";
 import { useLibrary } from "../library";
 import { usePreferences } from "../preferences";
@@ -82,7 +82,7 @@ function formatTime(value: number) {
 
 export function MusicPage() {
   const { desktop } = useLibrary();
-  const { appearance, musicBackground, reduceMotion } = usePreferences();
+  const { appearance, musicBackground, musicEffects, reduceMotion } = usePreferences();
   const {
     tracks, current, currentId, playing, position, duration, volume, muted, mode, playbackError, miniPlayerEnabled,
     refreshTracks, selectTrack, playQueue, adjacent, togglePlay, seek, setVolume, setMuted, setMode,
@@ -105,6 +105,7 @@ export function MusicPage() {
   const [editingPlaylistName, setEditingPlaylistName] = useState("");
   const [playlistToDelete, setPlaylistToDelete] = useState<MusicPlaylist | null>(null);
   const [trackMenuId, setTrackMenuId] = useState<string | null>(null);
+  const [playlistMenuTrackId, setPlaylistMenuTrackId] = useState<string | null>(null);
   const [editingTrack, setEditingTrack] = useState<MusicTrack | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editArtist, setEditArtist] = useState("");
@@ -115,6 +116,38 @@ export function MusicPage() {
   const lyricScrollRef = useRef<HTMLDivElement>(null);
   const lyricRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const resumeFollowTimer = useRef<number | null>(null);
+  const controlsIdleTimer = useRef<number | null>(null);
+  const [controlsIdle, setControlsIdle] = useState(false);
+
+  useEffect(() => {
+    if (!playlistMenuTrackId) return;
+    const closePlaylistMenu = (event: PointerEvent) => {
+      const target = event.target as HTMLElement;
+      if (!target.closest(".track-playlist-wrap")) setPlaylistMenuTrackId(null);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPlaylistMenuTrackId(null);
+    };
+    document.addEventListener("pointerdown", closePlaylistMenu, true);
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closePlaylistMenu, true);
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [playlistMenuTrackId]);
+
+  const wakeControls = useCallback(() => {
+    setControlsIdle(false);
+    if (controlsIdleTimer.current) window.clearTimeout(controlsIdleTimer.current);
+    controlsIdleTimer.current = window.setTimeout(() => setControlsIdle(true), 3200);
+  }, []);
+
+  useEffect(() => {
+    wakeControls();
+    return () => {
+      if (controlsIdleTimer.current) window.clearTimeout(controlsIdleTimer.current);
+    };
+  }, [wakeControls]);
 
   const refresh = useCallback(async () => {
     if (!desktop) return;
@@ -137,7 +170,12 @@ export function MusicPage() {
   const lyricData = useMemo(() => parseLyrics(current?.lyrics || null), [current?.lyrics]);
   const lyricTime = position * 1000 - lyricData.offset;
   const activeLyric = lyricData.timed.reduce((found, line, index) => (line.time <= lyricTime ? index : found), -1);
-
+  const activeLyricProgress = useMemo(() => {
+    if (activeLyric < 0) return 0;
+    const start = lyricData.timed[activeLyric]?.time || 0;
+    const end = lyricData.timed[activeLyric + 1]?.time || Math.max(start + 2800, duration * 1000);
+    return Math.max(0, Math.min(1, (lyricTime - start) / Math.max(400, end - start)));
+  }, [activeLyric, duration, lyricData.timed, lyricTime]);
   useEffect(() => {
     if (!followLyrics || activeLyric < 0) return;
     const container = lyricScrollRef.current;
@@ -333,7 +371,7 @@ export function MusicPage() {
   }
 
   return (
-    <div className="music-page tunable-scene-background" style={sceneVariables(musicBackground, appearance.scenes.music)}>
+    <div className={`music-page tunable-scene-background music-effects-${musicEffects.enabled ? "on" : "off"}`} style={sceneVariables(musicBackground, appearance.scenes.music)} onPointerMove={wakeControls} onKeyDown={wakeControls}>
       <header className="music-heading">
         <div><p>Local record room</p><h1>私人音乐室</h1><span>把自己的歌曲、歌词与歌单留在本地。</span></div>
         <div className="music-heading-actions"><button className={`music-mini-toggle ${miniPlayerEnabled ? "active" : ""}`} onClick={() => setMiniPlayerEnabled(!miniPlayerEnabled)} title={miniPlayerEnabled ? "进入其他页面时显示迷你播放器" : "迷你播放器已关闭"}><PictureInPicture2 size={17} />{miniPlayerEnabled ? "关闭迷你播放器" : "开启迷你播放器"}</button><button className="music-library-toggle" onClick={() => setLibraryOpen((value) => !value)}><ListMusic size={17} />{libraryOpen ? "收起曲库" : "打开曲库"}</button><button className="primary-button" onClick={() => void chooseMusic()} disabled={!desktop || busy}>{busy ? <LoaderCircle className="spin" size={17} /> : <Upload size={17} />}批量导入歌曲与歌词</button></div>
@@ -350,8 +388,12 @@ export function MusicPage() {
         {libraryOpen && <button className="music-library-scrim" aria-label="关闭曲库" onClick={() => setLibraryOpen(false)} />}
         <section className={`music-collection ${libraryOpen ? "open" : ""}`} aria-label="歌单与曲库" aria-hidden={!libraryOpen}>
           <button className="music-drawer-close" onClick={() => setLibraryOpen(false)} aria-label="关闭曲库"><X size={18} /></button>
+          <header className="music-collection-header">
+            <div className="music-collection-title"><p>Local record archive</p><h2>我的曲库</h2></div>
+            <label className="music-search"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索歌曲、歌手或专辑" /></label>
+            <span className="music-collection-total"><strong>{visibleTracks.length}</strong><small>{search ? ` / ${sourceTracks.length} 首` : " 首歌曲"}</small></span>
+          </header>
           <aside className="music-library-panel">
-            <label className="music-search"><Search size={15} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索歌曲、歌手或专辑" /></label>
             <div className="music-system-lists">
               <button className={activeList === "all" ? "active" : ""} onClick={() => setActiveList("all")}><Music2 size={15} />全部歌曲 <span>{tracks.length}</span></button>
               <button className={playlistPickerOpen ? "active" : ""} onClick={() => setPlaylistPickerOpen((value) => !value)}><ListMusic size={15} />播放歌单</button>
@@ -364,13 +406,13 @@ export function MusicPage() {
             </div>
           </aside>
           <div className="music-track-drawer">
-            <header><div><p>Local library</p><h2>{activeList === "all" ? "全部歌曲" : activePlaylist?.name || "我的歌单"}</h2></div><span>{visibleTracks.length} 首</span></header>
+            <header><div><p>Now browsing</p><h2>{activeList === "all" ? "全部歌曲" : activePlaylist?.name || "我的歌单"}</h2></div><span>{activeList === "all" ? "所有本地收藏" : `${activePlaylist?.trackIds.length || 0} 首歌`}</span></header>
             <div className="track-list">
               {visibleTracks.map((track, index) => (
                 <article className={currentId === track.id ? "music-track active" : "music-track"} key={track.id}>
-                  <button className="track-main" onClick={() => { if (trackClickAction(track.id, currentId) === "toggle") togglePlay(); else void selectTrack(track, true, sourceTracks); }}><span className="track-number">{String(index + 1).padStart(2, "0")}</span><span><strong>{track.title}</strong><small>{track.artist}{track.album ? ` · ${track.album}` : ""}</small></span>{currentId === track.id && playing ? <Pause size={14} /> : <Play size={14} />}</button>
-                  {playlists.length > 0 && <select aria-label={`将${track.title}加入歌单`} value="" onChange={(event) => { if (event.target.value) void setPlaylistTrack(event.target.value, track.id, true); }}><option value="">加入歌单…</option>{playlists.filter((playlist) => !playlist.trackIds.includes(track.id)).map((playlist) => <option key={playlist.id} value={playlist.id}>{playlist.name}</option>)}</select>}
-                  {activePlaylist?.trackIds.includes(track.id) && <button className="track-remove" onClick={() => void setPlaylistTrack(activePlaylist.id, track.id, false)}>移出</button>}
+                  <button className="track-main" title={`${track.title} · ${track.artist}`} onClick={() => { if (trackClickAction(track.id, currentId) === "toggle") togglePlay(); else void selectTrack(track, true, sourceTracks); }}><span className="track-number">{currentId === track.id && playing ? <i className="track-playing-mark" aria-label="正在播放"><b /><b /><b /></i> : String(index + 1).padStart(2, "0")}</span><span><strong>{track.title}</strong><small>{track.artist}{track.album ? ` · ${track.album}` : ""}</small></span><span className="track-play-state">{currentId === track.id && playing ? <Pause size={14} /> : <Play size={14} />}</span></button>
+                  {playlists.length > 0 && <div className="track-playlist-wrap"><button className="track-playlist-trigger" onClick={() => { setTrackMenuId(null); setPlaylistMenuTrackId((value) => value === track.id ? null : track.id); }} aria-label={`将${track.title}加入歌单`} aria-expanded={playlistMenuTrackId === track.id}><Plus size={15} /></button>{playlistMenuTrackId === track.id && <div className="track-playlist-menu" role="menu"><header><span>加入歌单</span><small>{track.title}</small></header>{playlists.filter((playlist) => !playlist.trackIds.includes(track.id)).map((playlist) => <button role="menuitem" key={playlist.id} onClick={() => { void setPlaylistTrack(playlist.id, track.id, true); setPlaylistMenuTrackId(null); }}><FolderPlus size={14} /><span>{playlist.name}</span><small>{playlist.trackIds.length} 首</small></button>)}{playlists.every((playlist) => playlist.trackIds.includes(track.id)) && <p>已经加入全部歌单</p>}</div>}</div>}
+                  {activePlaylist?.trackIds.includes(track.id) && <button className="track-remove" onClick={() => void setPlaylistTrack(activePlaylist.id, track.id, false)} aria-label={`将${track.title}移出当前歌单`} title="移出当前歌单"><X size={14} /></button>}
                   <div className="track-more-wrap"><button className="track-more" onClick={() => setTrackMenuId((value) => value === track.id ? null : track.id)} aria-label={`${track.title}更多操作`} aria-expanded={trackMenuId === track.id}><MoreHorizontal size={16} /></button>{trackMenuId === track.id && <div className="track-action-menu"><button onClick={() => beginEditTrack(track)}><Pencil size={14} />编辑信息与歌词</button><button className="danger" onClick={() => { setTrackToDelete(track); setTrackMenuId(null); }}><Trash2 size={14} />移入回收站</button></div>}</div>
                 </article>
               ))}
@@ -379,23 +421,30 @@ export function MusicPage() {
           </div>
         </section>
 
-        <section className="music-listening-stage" aria-label="当前播放与歌词">
+        <section className={`music-listening-stage ${playing ? "is-playing" : "is-paused"}`} aria-label="当前播放与歌词">
           <main className="record-player-panel">
             <div className="record-deck-art">
-              <div className={`vinyl-record ${playing ? "playing" : ""} ${musicVisual.discPath ? "custom-disc" : "default-disc"}`} aria-label={musicVisual.discPath ? "DIY 圆形封面" : "Pretend 默认唱片"}>
-                {musicVisual.discPath ? <div className="vinyl-photo"><CroppedImage src={convertFileSrc(musicVisual.discPath)} alt="DIY 唱片图" value={{ focusX: musicVisual.discFocusX, focusY: musicVisual.discFocusY, zoom: musicVisual.discZoom }} /></div> : <div className="vinyl-label default-disc-label"><span className="disc-mascot"><Music2 size={26} /></span><strong>Pretend</strong><small>private press</small></div>}
-                <span className="disc-spindle" aria-hidden="true" />
+              <div className="record-visual" key={currentId || "empty-track"}>
+                <div className="record-sleeve" aria-hidden="true">
+                  {musicVisual.discPath ? <CroppedImage src={convertFileSrc(musicVisual.discPath)} alt="" value={{ focusX: musicVisual.discFocusX, focusY: musicVisual.discFocusY, zoom: musicVisual.discZoom }} /> : <div className="record-sleeve-default"><Music2 size={42} /><strong>Pretend</strong><span>Private record</span></div>}
+                  <i>PRIVATE LISTENING</i>
+                </div>
+                <div className={`vinyl-record ${playing ? "playing" : ""} ${musicEffects.enabled && musicEffects.vinylGlow ? "vinyl-glow-enabled" : ""} ${musicVisual.discPath ? "custom-disc" : "default-disc"}`} aria-label={musicVisual.discPath ? "DIY 圆形封面" : "Pretend 默认唱片"}>
+                  {musicVisual.discPath ? <div className="vinyl-photo"><CroppedImage src={convertFileSrc(musicVisual.discPath)} alt="DIY 唱片图" value={{ focusX: musicVisual.discFocusX, focusY: musicVisual.discFocusY, zoom: musicVisual.discZoom }} /></div> : <div className="vinyl-label default-disc-label"><span className="disc-mascot"><Music2 size={26} /></span><strong>Pretend</strong><small>private press</small></div>}
+                  <span className="disc-spindle" aria-hidden="true" />
+                </div>
+                <span className={`turntable-needle ${playing ? "is-lowered" : ""}`} aria-hidden="true"><i /><b /></span>
               </div>
             </div>
             <div className="player-console">
-              <div className="now-playing"><p>Now playing</p><h2>{current?.title || "等待第一首歌"}</h2><span>{current ? `${current.artist}${current.album ? ` · ${current.album}` : ""}` : "从左侧曲库选择歌曲开始播放"}</span></div>
+              <div className="now-playing" key={`info-${currentId || "empty"}`}><p><span />Now playing</p><h2>{current?.title || "等待第一首歌"}</h2><span>{current ? `${current.artist}${current.album ? ` · ${current.album}` : ""}` : "从曲库选择歌曲，让房间响起来"}</span></div>
             </div>
           </main>
 
-          <section className="lyrics-panel">
+          <section className={`lyrics-panel ${musicEffects.enabled && musicEffects.lyricGlow && !reduceMotion ? "lyric-glow-enabled" : ""}`}>
             <header><div><p>Synced lyrics</p><h2>歌词</h2></div><button className="secondary-button compact" onClick={() => void chooseLyrics()} disabled={!current || busy}>{current?.lyrics ? "更换 LRC" : "导入 LRC"}</button></header>
             <div ref={lyricScrollRef} className={`lyrics-scroll ${!current?.lyrics ? "empty" : ""}`} onWheel={pauseLyricFollowing} onTouchMove={pauseLyricFollowing}>
-              {lyricData.timed.map((line, index) => <button ref={(node) => { lyricRefs.current[index] = node; }} className={index === activeLyric ? "active" : ""} key={`${line.time}-${index}`} onClick={() => { seek(Math.max(0, (line.time + lyricData.offset) / 1000)); setFollowLyrics(true); }}><time>{formatTime(line.time / 1000)}</time><span>{line.text}</span></button>)}
+              {lyricData.timed.map((line, index) => <button ref={(node) => { lyricRefs.current[index] = node; }} className={index === activeLyric ? "active" : ""} style={index === activeLyric ? { "--lyric-progress": `${activeLyricProgress * 100}%` } as CSSProperties : undefined} key={`${line.time}-${index}`} onClick={() => { seek(Math.max(0, (line.time + lyricData.offset) / 1000)); setFollowLyrics(true); }}><time>{formatTime(line.time / 1000)}</time><span>{line.text}</span>{index === activeLyric && <i className="lyric-wave" aria-hidden="true">{Array.from({ length: 20 }, (_, bar) => <b key={bar} />)}</i>}</button>)}
               {!lyricData.timed.length && lyricData.plain.map((line, index) => <p key={`${line}-${index}`}>{line}</p>)}
               {!current?.lyrics && <div className="lyrics-empty"><Music2 size={28} /><strong>这首歌还没有歌词</strong><span>选择与歌曲同名的 UTF-8 LRC 文件即可逐行滚动。</span><button onClick={() => void chooseLyrics()} disabled={!current}>导入歌词</button></div>}
             </div>
@@ -403,8 +452,8 @@ export function MusicPage() {
           </section>
         </section>
 
-        <footer className="player-dock" aria-label="播放控制">
-          <div className="dock-current"><Disc3 size={18} /><span><strong>{current?.title || "尚未选择歌曲"}</strong><small>{current?.artist || "本地音乐"}</small></span></div>
+        <footer className={`player-dock ${playing ? "is-playing" : ""} ${musicEffects.enabled && musicEffects.playPulse ? "play-pulse-enabled" : ""} ${controlsIdle ? "is-idle" : ""}`} aria-label="播放控制" onPointerEnter={wakeControls} onFocusCapture={wakeControls} style={{ "--music-progress": `${duration > 0 ? Math.min(100, position / duration * 100) : 0}%` } as CSSProperties}>
+          <div className="dock-current"><span className="dock-cover">{musicVisual.discPath ? <CroppedImage src={convertFileSrc(musicVisual.discPath)} alt="播放封面" value={{ focusX: musicVisual.discFocusX, focusY: musicVisual.discFocusY, zoom: musicVisual.discZoom }} /> : <Disc3 size={18} />}</span><span><strong>{current?.title || "尚未选择歌曲"}</strong><small>{current?.artist || "本地音乐"}</small></span></div>
           <div className="player-controls">
             <button className="play-mode-cycle" onClick={cyclePlaybackMode} aria-label={`当前${mode === "shuffle" ? "随机播放" : mode === "loop" ? "列表循环" : "顺序播放"}，点击切换`}>{mode === "shuffle" ? <Shuffle size={15} /> : mode === "loop" ? <Repeat size={15} /> : <ListMusic size={15} />}<span>{mode === "shuffle" ? "随机" : mode === "loop" ? "循环" : "顺序"}</span></button>
             <button onClick={() => adjacent(-1)} aria-label="上一首"><SkipBack size={20} /></button>

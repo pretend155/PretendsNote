@@ -20,6 +20,7 @@ import { useEffect, useMemo, useState } from "react";
 import { sceneVariables } from "../appearance";
 import { useLibrary } from "../library";
 import { usePreferences } from "../preferences";
+import { AnimeSelect } from "../components/AnimeSelect";
 import type { Bookmark, SaveBookmarkInput } from "../types";
 
 const previewBookmarks: Bookmark[] = [
@@ -434,7 +435,7 @@ export function BookmarksPage() {
         </div>
         {filtersOpen && (
           <div className="bookmark-advanced-filters">
-            <select
+            <AnimeSelect
               value={category}
               onChange={(event) => setCategory(event.target.value)}
               aria-label="分类筛选"
@@ -443,8 +444,8 @@ export function BookmarksPage() {
               {categories.map((value) => (
                 <option key={value}>{value}</option>
               ))}
-            </select>
-            <select
+            </AnimeSelect>
+            <AnimeSelect
               value={tag}
               onChange={(event) => setTag(event.target.value)}
               aria-label="标签筛选"
@@ -453,8 +454,8 @@ export function BookmarksPage() {
               {tags.map((value) => (
                 <option key={value}>{value}</option>
               ))}
-            </select>
-            <select
+            </AnimeSelect>
+            <AnimeSelect
               value={sort}
               onChange={(event) => setSort(event.target.value as typeof sort)}
               aria-label="排序"
@@ -463,7 +464,7 @@ export function BookmarksPage() {
               <option value="opened">最近打开</option>
               <option value="created">最近创建</option>
               <option value="name">名称</option>
-            </select>
+            </AnimeSelect>
             {(category || tag || sort !== "updated") && (
               <button onClick={() => { setCategory(""); setTag(""); setSort("updated"); }}>
                 清除筛选

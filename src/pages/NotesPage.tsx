@@ -20,6 +20,7 @@ import type { NoteSearchHit, NoteSummary } from "../types";
 import { NewNoteMenu } from "../components/NewNoteMenu";
 import { sceneVariables } from "../appearance";
 import { buildNoteTimeline } from "../noteTimeline";
+import { AnimeSelect } from "../components/AnimeSelect";
 
 export function NotesPage() {
   const location = useLocation();
@@ -219,7 +220,7 @@ export function NotesPage() {
         </label>
         <label className="notebook-filter">
           <Library size={16} />
-          <select
+          <AnimeSelect
             aria-label="按笔记本筛选"
             value={notebook}
             onChange={(event) => {
@@ -233,11 +234,11 @@ export function NotesPage() {
                 {item}
               </option>
             ))}
-          </select>
+          </AnimeSelect>
         </label>
         <label className="tag-filter">
           <Tags size={16} />
-          <select
+          <AnimeSelect
             aria-label="按标签筛选"
             value={tag}
             onChange={(event) => setTag(event.target.value)}
@@ -248,7 +249,7 @@ export function NotesPage() {
                 #{item}
               </option>
             ))}
-          </select>
+          </AnimeSelect>
         </label>
         {view === "timeline" ? (
           <span className="timeline-sort-hint">
@@ -256,7 +257,7 @@ export function NotesPage() {
             按创建时间
           </span>
         ) : (
-          <select
+          <AnimeSelect
             aria-label="排序方式"
             value={sort}
             onChange={(event) =>
@@ -265,7 +266,7 @@ export function NotesPage() {
           >
             <option value="updated">最近修改</option>
             <option value="created">最近创建</option>
-          </select>
+          </AnimeSelect>
         )}
         {view !== "timeline" && (
           <div className="view-switch">

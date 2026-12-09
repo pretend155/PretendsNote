@@ -16,6 +16,8 @@ import { useLibrary } from "../library";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { CroppedImage } from "../components/ImageCropDialog";
 import { NewNoteMenu } from "../components/NewNoteMenu";
+import { AnimeSelect } from "../components/AnimeSelect";
+import { releaseTextInteraction } from "../interaction";
 
 type DialogState =
   | { kind: "create" }
@@ -151,7 +153,7 @@ export function NotebookDirectoryPage() {
             placeholder="搜索本笔记本的标题"
           />
         </label>
-        <select
+        <AnimeSelect
           value={category}
           onChange={(event) => setCategory(event.target.value)}
         >
@@ -159,7 +161,7 @@ export function NotebookDirectoryPage() {
           {notebook.categories.map((item) => (
             <option key={item.name}>{item.name}</option>
           ))}
-        </select>
+        </AnimeSelect>
         <button
           onClick={() => {
             const next = direction === "desc" ? "asc" : "desc";
@@ -214,6 +216,9 @@ export function NotebookDirectoryPage() {
                   key={note.id}
                   tabIndex={0}
                   role="link"
+                  draggable={false}
+                  onPointerDown={releaseTextInteraction}
+                  onDragStart={(event) => event.preventDefault()}
                   onClick={() => navigate(`/note/${note.id}`, { state: { returnTo: `/notebooks/${encodeURIComponent(name)}` } })}
                   onKeyDown={(event) =>
                     event.key === "Enter" && navigate(`/note/${note.id}`, { state: { returnTo: `/notebooks/${encodeURIComponent(name)}` } })

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
+import { createHashRouter, createRoutesFromElements, Navigate, Route, RouterProvider } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
 import { PreferencesProvider } from "./preferences";
 import { LibraryProvider, useLibrary } from "./library";
@@ -23,6 +23,33 @@ import { ShortcutSettingsPage } from "./pages/ShortcutSettingsPage";
 import { TemplatesPage } from "./pages/TemplatesPage";
 import { TrashPage } from "./pages/TrashPage";
 import { BookmarksPage } from "./pages/BookmarksPage";
+import { KnowledgeMapsPage } from "./pages/KnowledgeMapsPage";
+import { KnowledgeMapEditorPage } from "./pages/KnowledgeMapEditorPage";
+
+const router = createHashRouter(createRoutesFromElements(
+  <Route element={<AppShell />}>
+    <Route path="/" element={<HomePage />} />
+    <Route path="/notes" element={<NotesPage />} />
+    <Route path="/notebooks" element={<NotebooksPage />} />
+    <Route path="/notebooks/:name" element={<NotebookDirectoryPage />} />
+    <Route path="/bookmarks" element={<BookmarksPage />} />
+    <Route path="/knowledge-maps" element={<KnowledgeMapsPage />} />
+    <Route path="/knowledge-map/:id" element={<KnowledgeMapEditorPage />} />
+    <Route path="/note/:id" element={<NoteReaderPage />} />
+    <Route path="/templates" element={<TemplatesPage />} />
+    <Route path="/editor/:id" element={<EditorPage />} />
+    <Route path="/galgames" element={<GalgameListPage />} />
+    <Route path="/galgame/:id" element={<GalgamePage />} />
+    <Route path="/check-in" element={<CheckInPage />} />
+    <Route path="/music" element={<MusicPage />} />
+    <Route path="/settings" element={<SettingsPage />} />
+    <Route path="/settings/backgrounds" element={<BackgroundSettingsPage />} />
+    <Route path="/settings/shortcuts" element={<ShortcutSettingsPage />} />
+    <Route path="/trash" element={<TrashPage />} />
+    <Route path="/section/:section" element={<PlaceholderPage />} />
+    <Route path="*" element={<Navigate to="/" replace />} />
+  </Route>
+));
 
 function AppContent() {
   const { loading, initialized, desktop } = useLibrary();
@@ -32,30 +59,7 @@ function AppContent() {
   if (loading) return <div className="app-loading">正在打开私人书房…</div>;
   if (desktop && !initialized) return <OnboardingPage />;
   return (
-    <HashRouter>
-      <Routes>
-        <Route element={<AppShell />}>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/notes" element={<NotesPage />} />
-          <Route path="/notebooks" element={<NotebooksPage />} />
-          <Route path="/notebooks/:name" element={<NotebookDirectoryPage />} />
-          <Route path="/bookmarks" element={<BookmarksPage />} />
-          <Route path="/note/:id" element={<NoteReaderPage />} />
-          <Route path="/templates" element={<TemplatesPage />} />
-          <Route path="/editor/:id" element={<EditorPage />} />
-          <Route path="/galgames" element={<GalgameListPage />} />
-          <Route path="/galgame/:id" element={<GalgamePage />} />
-          <Route path="/check-in" element={<CheckInPage />} />
-          <Route path="/music" element={<MusicPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/settings/backgrounds" element={<BackgroundSettingsPage />} />
-          <Route path="/settings/shortcuts" element={<ShortcutSettingsPage />} />
-          <Route path="/trash" element={<TrashPage />} />
-          <Route path="/section/:section" element={<PlaceholderPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Route>
-      </Routes>
-    </HashRouter>
+    <RouterProvider router={router} />
   );
 }
 

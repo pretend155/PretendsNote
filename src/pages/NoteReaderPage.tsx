@@ -29,6 +29,8 @@ import {
 } from "../reader";
 import type { NoteDocument, ReaderSettings, ReadingProgress } from "../types";
 import { nextBackTopVisibility } from "../readerScroll";
+import { releaseTextInteraction } from "../interaction";
+import { ReaderAnnotations } from "../components/ReaderAnnotations";
 
 const browserProgressKey = (id: string) => `pretend-reader-progress:${id}`;
 
@@ -57,6 +59,9 @@ export function NoteReaderPage() {
   const [settingsError, setSettingsError] = useState("");
   const [stateError, setStateError] = useState("");
   const [showBackTop, setShowBackTop] = useState(false);
+  const [annotationMode, setAnnotationMode] = useState(false);
+  const [annotationsVisible, setAnnotationsVisible] = useState(true);
+  const [annotationCount, setAnnotationCount] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const markdownRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef(0);
@@ -75,6 +80,8 @@ export function NoteReaderPage() {
     setNote(null);
     setError("");
     setFocusMode(false);
+    setAnnotationMode(false);
+    setAnnotationsVisible(true);
     focusModeRef.current = false;
     setProgress(0);
     setProgressReady(false);
@@ -373,7 +380,7 @@ export function NoteReaderPage() {
         <BookOpen size={28} />
         <h2>无法打开笔记</h2>
         <p>{error}</p>
-        <button onClick={() => navigate("/notes")}>返回全部笔记</button>
+        <button onPointerDown={releaseTextInteraction} onClick={() => navigate("/notes")}>返回全部笔记</button>
       </div>
     );
   if (!note) return <div className="editor-loading">正在展开笔记纸页…</div>;
@@ -387,6 +394,7 @@ export function NoteReaderPage() {
       <header className="reader-toolbar">
         <button
           className="reader-back"
+          onPointerDown={releaseTextInteraction}
           onClick={() =>
             focusMode
               ? changeFocus(false)
@@ -674,6 +682,7 @@ export function NoteReaderPage() {
             <>
               <button
                 disabled={!previous}
+                onPointerDown={releaseTextInteraction}
                 onClick={() => previous && navigate(`/note/${previous.id}`, { state: { returnTo } })}
               >
                 <ArrowLeft size={16} />
@@ -684,6 +693,7 @@ export function NoteReaderPage() {
               </button>
               <button
                 disabled={!next}
+                onPointerDown={releaseTextInteraction}
                 onClick={() => next && navigate(`/note/${next.id}`, { state: { returnTo } })}
               >
                 <span>
@@ -696,6 +706,18 @@ export function NoteReaderPage() {
           );
         })()}
       </nav>
+      <ReaderAnnotations
+        noteId={note.id}
+        desktop={desktop}
+        active={annotationMode}
+        visible={annotationsVisible}
+        reduceMotion={reduceMotion}
+        markdownRef={markdownRef}
+        onActiveChange={setAnnotationMode}
+        onVisibleChange={setAnnotationsVisible}
+        onCountChange={setAnnotationCount}
+        hasChapters={headings.length > 0}
+      />
       {showBackTop && createPortal(
         <button
           className="reader-back-top"

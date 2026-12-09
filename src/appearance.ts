@@ -20,6 +20,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
     bookshelf: { opacity: 72, blur: 0, brightness: 92, maskColor: '#F7F1F6', maskStrength: 55, fit: 'cover', focusX: 50, focusY: 50, zoom: 1 },
     music: { opacity: 72, blur: 0, brightness: 90, maskColor: '#30273A', maskStrength: 42, fit: 'cover', focusX: 50, focusY: 50, zoom: 1 },
     bookmarks: { opacity: 72, blur: 0, brightness: 92, maskColor: '#F7F1F6', maskStrength: 48, fit: 'cover', focusX: 50, focusY: 50, zoom: 1 },
+    knowledgeMap: { opacity: 68, blur: 0, brightness: 96, maskColor: '#FFF7FB', maskStrength: 72, fit: 'cover', focusX: 50, focusY: 50, zoom: 1 },
   },
 }
 

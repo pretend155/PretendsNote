@@ -17,9 +17,11 @@ import {
   Sparkles,
   SwatchBook,
   Bookmark,
+  Network,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { AnimeSelect } from "../components/AnimeSelect";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useNavigate } from "react-router-dom";
 import { usePreferences, type BackgroundKind } from "../preferences";
@@ -52,6 +54,7 @@ const scenes: Array<{
   { kind: "bookshelf", label: "Private shelves", title: "笔记本书架", copy: "书封与纸质层板背后的私人收藏空间。", icon: Library, managesImage: true },
   { kind: "music", label: "Local record room", title: "音乐室", copy: "唱片、歌词与私人歌单背后的夜色。", icon: Music2, managesImage: true },
   { kind: "bookmarks", label: "Web ticket wall", title: "网址收藏", copy: "网站票根与书签印章背后的私人网络入口。", icon: Bookmark, managesImage: true },
+  { kind: "knowledgeMap", label: "Knowledge atlas", title: "知识地图", copy: "地图列表与知识卡片背后的安静画布。", icon: Network, managesImage: true },
 ];
 
 type SliderKey = "opacity" | "blur" | "brightness" | "maskStrength";
@@ -73,6 +76,7 @@ export function BackgroundSettingsPage() {
     bookshelfBackground,
     musicBackground,
     bookmarksBackground,
+    knowledgeMapBackground,
     appearance,
     saveAppearance,
     saveBackground,
@@ -101,6 +105,7 @@ export function BackgroundSettingsPage() {
     bookshelf: bookshelfBackground,
     music: musicBackground,
     bookmarks: bookmarksBackground,
+    knowledgeMap: knowledgeMapBackground,
   };
 
   useEffect(() => {
@@ -372,7 +377,7 @@ export function BackgroundSettingsPage() {
                     ))}
                     <div className="scene-control-row">
                       <label className="mask-color-field"><span>遮罩颜色</span><input type="color" value={sceneDraft.maskColor} onChange={(event) => updateScene(scene.kind, { maskColor: event.target.value.toUpperCase() })} /></label>
-                      <label><span>图片适配</span><select value={sceneDraft.fit} onChange={(event) => updateScene(scene.kind, { fit: event.target.value as "cover" | "contain" })}><option value="cover">铺满裁切</option><option value="contain">完整显示</option></select></label>
+                      <label><span>图片适配</span><AnimeSelect value={sceneDraft.fit} onChange={(event) => updateScene(scene.kind, { fit: event.target.value as "cover" | "contain" })}><option value="cover">铺满裁切</option><option value="contain">完整显示</option></AnimeSelect></label>
                     </div>
                   </div>
                   {hasReadabilityRisk(sceneDraft) && <p className="readability-warning"><AlertTriangle size={15} />当前组合可能让文字不够清晰，建议降低亮度或增强遮罩。</p>}

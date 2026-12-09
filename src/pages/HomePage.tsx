@@ -90,7 +90,7 @@ export function HomePage() {
 
   return (
     <div
-      className="home page-with-background tunable-scene-background"
+      className="home cinematic-home page-with-background tunable-scene-background"
       style={sceneVariables(background, appearance.scenes.home)}
     >
       {!desktop && (
@@ -107,8 +107,8 @@ export function HomePage() {
           <p className="eyebrow">
             <Sparkles size={15} /> {dateText}
           </p>
-          <h1>{greeting}，{nickname}</h1>
-          <p className="welcome-quote">“今天也留下一点值得记住的东西。”</p>
+          <h1>{greeting}，{nickname}。</h1>
+          <p className="welcome-quote">今天也留下一点值得记住的东西。</p>
           <div className="welcome-actions">
             <NewNoteMenu />
             <button

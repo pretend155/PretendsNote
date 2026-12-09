@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useState, type MouseEvent } from "react";
 import type { NoteSummary } from "../types";
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { releaseTextInteraction } from "../interaction";
 
 const covers = [
   "linear-gradient(135deg, #f7c8d8, #d9c7ef 58%, #b9dce8)",
@@ -72,12 +73,15 @@ export function NoteCard({
       className={`note-card glow-card ${mode}`}
       style={{ "--delay": `${index * 38}ms` } as React.CSSProperties}
       onMouseMove={trackGlow}
+      onPointerDown={releaseTextInteraction}
+      onDragStart={(event) => event.preventDefault()}
       onClick={() => navigate(`/note/${note.id}`, { state: { returnTo } })}
       onKeyDown={(event) =>
         event.key === "Enter" && navigate(`/note/${note.id}`, { state: { returnTo } })
       }
       tabIndex={0}
       role="link"
+      draggable={false}
       aria-label={`阅读笔记：${note.title}`}
     >
       <div

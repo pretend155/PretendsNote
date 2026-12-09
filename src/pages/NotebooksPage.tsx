@@ -393,6 +393,7 @@ export function NotebooksPage() {
       )}
       {crop && (
         <ImageCropDialog
+          freeComposition
           image={crop.image}
           title={`调整「${crop.notebook.name}」封面`}
           description="拖动图片定位，缩放后将统一显示为 3:4 书封。"

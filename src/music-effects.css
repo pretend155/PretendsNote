@@ -1,0 +1,42 @@
+/* Local listening glow: restrained motion around the controls that carry meaning. */
+.music-page{isolation:isolate}
+.music-page .music-heading,.music-page .music-room-grid{position:relative;z-index:2}
+
+.turntable-needle{position:absolute;z-index:5;top:12%;right:2%;display:block;width:24%;height:57%;pointer-events:none;filter:drop-shadow(0 7px 10px rgba(6,4,8,.42));transform:rotate(-20deg);transform-origin:84% 13%;transition:transform .72s cubic-bezier(.2,.8,.22,1)}
+.turntable-needle.is-lowered{transform:rotate(-5deg)}
+.turntable-needle::before{content:"";position:absolute;top:0;right:0;width:23px;aspect-ratio:1;border:4px solid rgba(255,255,255,.3);border-radius:50%;background:radial-gradient(circle,#eadce7 0 19%,#594d5c 22% 44%,#2a242d 47%);box-shadow:0 0 0 4px rgba(255,255,255,.055),0 0 18px var(--music-glow-soft)}
+.turntable-needle>i{position:absolute;top:13px;right:14px;width:78%;height:5px;border:1px solid rgba(255,255,255,.24);border-radius:99px;background:linear-gradient(90deg,#d9cad6,#665a68);transform:rotate(-56deg);transform-origin:right center}
+.turntable-needle>b{position:absolute;top:45%;left:40%;width:17px;height:10px;border:1px solid rgba(255,255,255,.24);border-radius:4px 8px 8px 4px;background:linear-gradient(145deg,var(--music-glow),#4b3d4f);box-shadow:0 0 12px var(--music-glow-soft);transform:rotate(34deg)}
+
+/* The glow never leaves the record edge. There is no page-wide canvas. */
+.music-listening-stage .record-visual>.vinyl-record.vinyl-glow-enabled.playing::after{animation:music-vinyl-breathe 3.4s ease-in-out infinite}
+.music-listening-stage .lyrics-panel.lyric-glow-enabled .lyrics-scroll>button.active span::after{right:auto;width:var(--lyric-progress,0%);max-width:100%;animation:none;transition:width .12s linear;background:linear-gradient(90deg,var(--music-glow),rgba(255,255,255,.92) 72%,transparent);box-shadow:0 0 7px color-mix(in srgb,var(--music-glow) 72%,transparent)}
+.music-effects-off .record-visual>.vinyl-record::after{box-shadow:none;opacity:.38}
+.music-effects-off .lyrics-scroll>button.active span::after{animation:none;opacity:.25}
+.music-page .player-dock.is-playing.play-pulse-enabled .play-main{animation:music-control-breathe 3s ease-in-out infinite}
+.music-page .player-dock.is-playing:not(.play-pulse-enabled) .play-main{animation:none}
+
+.music-effects-settings{margin:18px 0;padding:21px 22px;border:1px solid rgba(151,112,136,.16);border-radius:22px;background:radial-gradient(circle at 88% 4%,color-mix(in srgb,var(--primary) 8%,transparent),transparent 27%),linear-gradient(145deg,rgba(255,253,254,.96),rgba(247,239,246,.92));box-shadow:0 14px 38px rgba(74,50,68,.07);transition:opacity .2s ease}
+.music-effects-settings>header{display:grid;grid-template-columns:48px minmax(0,1fr) auto;align-items:center;gap:13px}
+.music-effects-settings-icon{display:grid;width:46px;height:46px;place-items:center;border-radius:50% 50% 50% 14px;background:linear-gradient(145deg,#d76a98,#8e79a6);color:#fff;box-shadow:0 9px 22px rgba(118,68,100,.2)}
+.music-effects-settings h2{margin:2px 0;color:#51414f;font:600 22px "Noto Serif SC",serif}
+.music-effects-settings header>div>span{color:var(--muted);font-size:10px}
+.music-effects-master{display:flex;align-items:center;gap:10px;color:#806d7a;font-size:10px}
+.music-effects-master input,.music-effects-control-grid input[type="checkbox"]{width:40px;height:22px;accent-color:var(--primary)}
+.music-effects-control-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:17px}
+.music-effects-control-grid>label{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;padding:12px 13px;border:1px solid rgba(151,112,136,.12);border-radius:14px;background:rgba(255,255,255,.66)}
+.music-effects-control-grid strong,.music-effects-control-grid span{display:block}
+.music-effects-control-grid strong{color:#62505e;font-size:11px}
+.music-effects-control-grid label>div>span{margin-top:4px;color:#9b8b96;font-size:9px;line-height:1.5}
+.music-effects-settings.is-off .music-effects-control-grid{opacity:.42}
+.music-effects-motion-note{margin:12px 0 0;padding:9px 11px;border-radius:10px;background:rgba(127,102,125,.07);color:#8c7886;font-size:9px}
+
+@keyframes music-vinyl-breathe{0%,100%{opacity:.55;box-shadow:0 0 8px color-mix(in srgb,var(--music-glow) 18%,transparent)}50%{opacity:.9;box-shadow:0 0 16px color-mix(in srgb,var(--music-glow) 42%,transparent)}}
+@keyframes music-control-breathe{0%,100%{box-shadow:0 0 0 4px color-mix(in srgb,var(--music-glow) 8%,transparent),0 0 14px color-mix(in srgb,var(--music-glow) 20%,transparent)}50%{box-shadow:0 0 0 7px color-mix(in srgb,var(--music-glow) 13%,transparent),0 0 23px color-mix(in srgb,var(--music-glow) 40%,transparent)}}
+
+@media(max-width:1250px){.turntable-needle{right:0;width:25%;height:53%}}
+@media(max-width:900px){.turntable-needle{display:none}}
+@media(max-width:720px){.music-effects-settings>header{grid-template-columns:46px minmax(0,1fr)}.music-effects-master{grid-column:1/-1}.music-effects-control-grid{grid-template-columns:1fr}}
+.reduce-motion .turntable-needle{transition:none}.reduce-motion .turntable-needle.is-lowered{transform:rotate(-12deg)}
+.reduce-motion .music-listening-stage .record-visual>.vinyl-record::after,.reduce-motion .music-page .player-dock .play-main{animation:none!important}
+.reduce-motion .music-effects-settings{transition:none}

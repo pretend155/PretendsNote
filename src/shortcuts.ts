@@ -5,6 +5,9 @@ export type ShortcutAction =
   | 'findNote'
   | 'commandPalette'
   | 'openSettings'
+  | 'togglePlayback'
+  | 'previousTrack'
+  | 'nextTrack'
   | 'bold'
   | 'italic'
   | 'link'
@@ -30,6 +33,9 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   findNote: 'Ctrl+F',
   commandPalette: 'Ctrl+Shift+P',
   openSettings: 'Ctrl+,',
+  togglePlayback: 'Ctrl+Alt+Space',
+  previousTrack: 'Ctrl+Alt+←',
+  nextTrack: 'Ctrl+Alt+→',
   bold: 'Ctrl+B',
   italic: 'Ctrl+I',
   link: 'Ctrl+K',
@@ -57,6 +63,9 @@ export const SHORTCUT_DEFINITIONS: Array<{
   { action: 'quickOpen', name: '快速打开笔记', description: '在标题索引中查找', scope: '全局' },
   { action: 'commandPalette', name: '命令面板', description: '搜索当前可用操作', scope: '全局' },
   { action: 'openSettings', name: '打开设置', description: '整理书房偏好', scope: '全局' },
+  { action: 'togglePlayback', name: '播放 / 暂停', description: '切换当前歌曲的播放状态', scope: '全局' },
+  { action: 'previousTrack', name: '播放上一首', description: '切换到当前队列的上一首歌曲', scope: '全局' },
+  { action: 'nextTrack', name: '播放下一首', description: '切换到当前队列的下一首歌曲', scope: '全局' },
   { action: 'saveNote', name: '保存当前笔记', description: '安全写入 Markdown', scope: '编辑器' },
   { action: 'findNote', name: '当前笔记查找', description: '定位正文文字', scope: '编辑器' },
   { action: 'bold', name: '粗体', description: '为选中文字添加粗体', scope: '编辑器' },

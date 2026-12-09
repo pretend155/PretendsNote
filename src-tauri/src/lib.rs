@@ -17,9 +17,10 @@ use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
 mod m18;
 mod v11;
+mod knowledge_maps;
 
 const LIBRARY_NAME: &str = "PretendsNoteLibrary";
-const CURRENT_SCHEMA_VERSION: i64 = 10;
+const CURRENT_SCHEMA_VERSION: i64 = 11;
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -158,6 +159,7 @@ struct PageBackgrounds {
     bookshelf: Option<String>,
     music: Option<String>,
     bookmarks: Option<String>,
+    knowledge_map: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -220,6 +222,8 @@ struct AppearanceScenes {
     music: SceneAppearance,
     #[serde(default = "default_bookmarks_scene")]
     bookmarks: SceneAppearance,
+    #[serde(default = "default_knowledge_map_scene")]
+    knowledge_map: SceneAppearance,
 }
 
 fn default_welcome_scene() -> SceneAppearance {
@@ -232,6 +236,10 @@ fn default_music_scene() -> SceneAppearance {
 
 fn default_bookmarks_scene() -> SceneAppearance {
     scene_appearance(72.0, 92.0, "#F7F1F6", 48.0)
+}
+
+fn default_knowledge_map_scene() -> SceneAppearance {
+    scene_appearance(68.0, 96.0, "#FFF7FB", 72.0)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -330,6 +338,7 @@ fn default_appearance_settings() -> AppearanceSettings {
             bookshelf: scene_appearance(72.0, 92.0, "#F7F1F6", 55.0),
             music: default_music_scene(),
             bookmarks: default_bookmarks_scene(),
+            knowledge_map: default_knowledge_map_scene(),
         },
     }
 }
@@ -573,6 +582,54 @@ struct NoteDocument {
     asset_base_path: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct ReaderAnnotationPoint {
+    x: f64,
+    y: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct ReaderTextAnchor {
+    exact: String,
+    prefix: String,
+    suffix: String,
+    start: usize,
+    end: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct ReaderAnnotation {
+    id: String,
+    kind: String,
+    anchor: String,
+    anchor_quote: String,
+    color: String,
+    width: f64,
+    points: Vec<ReaderAnnotationPoint>,
+    text_anchor: Option<ReaderTextAnchor>,
+    comment: Option<String>,
+    created_at: i64,
+    updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct ReaderAnnotationDocument {
+    version: u8,
+    note_id: String,
+    annotations: Vec<ReaderAnnotation>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveReaderAnnotationsInput {
+    note_id: String,
+    annotations: Vec<ReaderAnnotation>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct NoteDiskSnapshot {
@@ -797,6 +854,18 @@ fn normalized_focus(value: f64) -> f64 {
         value.clamp(0.0, 100.0)
     } else {
         default_focus()
+    }
+}
+
+// A negative scale selects contain; positive scales preserve the existing cover geometry.
+fn composition_zoom(value: f64) -> f64 {
+    if !value.is_finite() {
+        return 1.0;
+    }
+    if value < 0.0 {
+        -(-value).clamp(0.25, 1.0)
+    } else {
+        value.clamp(1.0, 6.0)
     }
 }
 
@@ -1320,6 +1389,7 @@ fn migrate(connection: &Connection) -> Result<(), String> {
         .map_err(message)?;
     m18::migrate_v9(connection)?;
     migrate_v10(connection)?;
+    knowledge_maps::migrate(connection)?;
     Ok(())
 }
 
@@ -1583,6 +1653,7 @@ fn get_page_backgrounds_at(library: &Path) -> Result<PageBackgrounds, String> {
         bookshelf: resolve_page_background(library, path("bookshelf")),
         music: resolve_page_background(library, path("music")),
         bookmarks: resolve_page_background(library, path("bookmarks")),
+        knowledge_map: resolve_page_background(library, path("knowledgeMap")),
     })
 }
 
@@ -1593,7 +1664,7 @@ fn set_page_background_at(
 ) -> Result<PageBackgrounds, String> {
     if !matches!(
         kind,
-        "home" | "checkIn" | "galgame" | "bookshelf" | "music" | "bookmarks"
+        "home" | "checkIn" | "galgame" | "bookshelf" | "music" | "bookmarks" | "knowledgeMap"
     ) {
         return Err("未知的背景应用范围".to_string());
     }
@@ -1835,13 +1906,16 @@ fn save_shortcut_settings_at(
     library: &Path,
     input: ShortcutSettings,
 ) -> Result<ShortcutSettings, String> {
-    const ACTIONS: [&str; 21] = [
+    const ACTIONS: [&str; 24] = [
         "newNote",
         "saveNote",
         "quickOpen",
         "findNote",
         "commandPalette",
         "openSettings",
+        "togglePlayback",
+        "previousTrack",
+        "nextTrack",
         "bold",
         "italic",
         "link",
@@ -1967,6 +2041,7 @@ fn save_appearance_settings_at(
         &input.scenes.bookshelf,
         &input.scenes.music,
         &input.scenes.bookmarks,
+        &input.scenes.knowledge_map,
     ] {
         validate_scene_appearance(scene)?;
     }
@@ -2521,6 +2596,121 @@ fn get_note_at(library: &Path, id: &str) -> Result<NoteDocument, String> {
         content,
         asset_base_path,
     })
+}
+
+fn note_annotations_path(library: &Path, note: &NoteDocument) -> Result<PathBuf, String> {
+    let note_directory = Path::new(&note.summary.relative_path)
+        .parent()
+        .ok_or_else(|| "笔记路径无效".to_string())?;
+    Ok(library.join(note_directory).join("annotations.json"))
+}
+
+fn empty_reader_annotations(note_id: &str) -> ReaderAnnotationDocument {
+    ReaderAnnotationDocument {
+        version: 1,
+        note_id: note_id.to_string(),
+        annotations: Vec::new(),
+    }
+}
+
+fn validate_reader_annotations(
+    note_id: &str,
+    annotations: &[ReaderAnnotation],
+) -> Result<(), String> {
+    if annotations.len() > 2_000 {
+        return Err("单篇笔记最多保存 2000 条批注".to_string());
+    }
+    let color_pattern = Regex::new(r"^#[0-9a-fA-F]{6}$").map_err(message)?;
+    let mut ids = HashSet::new();
+    for annotation in annotations {
+        Uuid::parse_str(&annotation.id).map_err(|_| "批注标识无效".to_string())?;
+        if !ids.insert(annotation.id.as_str()) {
+            return Err("批注中存在重复标识".to_string());
+        }
+        if !matches!(annotation.kind.as_str(), "pen" | "marker" | "text") {
+            return Err("批注工具类型无效".to_string());
+        }
+        if annotation.anchor.is_empty() || annotation.anchor.len() > 320 {
+            return Err("批注锚点无效".to_string());
+        }
+        if annotation.anchor_quote.len() > 1_000 {
+            return Err("批注锚点文字过长".to_string());
+        }
+        if !color_pattern.is_match(&annotation.color) {
+            return Err("批注颜色无效".to_string());
+        }
+        if !annotation.width.is_finite() || !(0.5..=40.0).contains(&annotation.width) {
+            return Err("批注粗细无效".to_string());
+        }
+        if annotation.points.len() > 12_000 {
+            return Err("单条笔迹包含的坐标过多".to_string());
+        }
+        for point in &annotation.points {
+            if !point.x.is_finite()
+                || !point.y.is_finite()
+                || !(-0.25..=1.25).contains(&point.x)
+                || !(-0.25..=1.25).contains(&point.y)
+            {
+                return Err("批注坐标无效".to_string());
+            }
+        }
+        if matches!(annotation.kind.as_str(), "pen" | "marker") && annotation.points.len() < 2 {
+            return Err("笔迹至少需要两个坐标".to_string());
+        }
+        if let Some(anchor) = &annotation.text_anchor {
+            if anchor.start > anchor.end
+                || anchor.exact.len() > 20_000
+                || anchor.prefix.len() > 400
+                || anchor.suffix.len() > 400
+            {
+                return Err("文字批注范围无效".to_string());
+            }
+        }
+        if annotation.comment.as_deref().unwrap_or("").len() > 20_000 {
+            return Err("旁注内容不能超过 20000 个字符".to_string());
+        }
+        if annotation.created_at <= 0 || annotation.updated_at <= 0 {
+            return Err("批注时间无效".to_string());
+        }
+    }
+    Uuid::parse_str(note_id).map_err(|_| "笔记标识无效".to_string())?;
+    Ok(())
+}
+
+fn get_note_annotations_at(
+    library: &Path,
+    note_id: &str,
+) -> Result<ReaderAnnotationDocument, String> {
+    let note = get_note_at(library, note_id)?;
+    let path = note_annotations_path(library, &note)?;
+    if !path.is_file() {
+        return Ok(empty_reader_annotations(note_id));
+    }
+    let bytes = fs::read(&path).map_err(message)?;
+    let document: ReaderAnnotationDocument = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("无法读取这篇笔记的批注文件：{error}"))?;
+    if document.version != 1 || document.note_id != note_id {
+        return Err("批注文件版本或笔记标识不匹配".to_string());
+    }
+    validate_reader_annotations(note_id, &document.annotations)?;
+    Ok(document)
+}
+
+fn save_note_annotations_at(
+    library: &Path,
+    input: SaveReaderAnnotationsInput,
+) -> Result<ReaderAnnotationDocument, String> {
+    validate_reader_annotations(&input.note_id, &input.annotations)?;
+    let note = get_note_at(library, &input.note_id)?;
+    let path = note_annotations_path(library, &note)?;
+    let document = ReaderAnnotationDocument {
+        version: 1,
+        note_id: input.note_id,
+        annotations: input.annotations,
+    };
+    let bytes = serde_json::to_vec_pretty(&document).map_err(message)?;
+    atomic_write(&path, &bytes)?;
+    Ok(document)
 }
 
 fn note_disk_snapshot_at(library: &Path, id: &str) -> Result<NoteDiskSnapshot, String> {
@@ -3181,7 +3371,7 @@ fn get_galgame_at(library: &Path, id: &str) -> Result<GalgameDocument, String> {
             comment: character.comment,
             avatar_focus_x: normalized_focus(character.avatar_focus_x),
             avatar_focus_y: normalized_focus(character.avatar_focus_y),
-            avatar_zoom: normalized_zoom(character.avatar_zoom),
+            avatar_zoom: composition_zoom(character.avatar_zoom),
         })
         .collect();
     let screenshots = front_matter
@@ -3354,6 +3544,37 @@ fn local_image_preview_at(source: &Path) -> Result<String, String> {
     ))
 }
 
+struct GalgameWrites {
+    copied: Vec<PathBuf>,
+    previous_record: Option<(PathBuf, Option<Vec<u8>>)>,
+    committed: bool,
+}
+
+impl GalgameWrites {
+    fn image(&mut self, source: &str, directory: &Path, stem: &str) -> Result<String, String> {
+        let file = atomic_copy_image(Path::new(source), directory, stem)
+            .map_err(|error| format!("{}：{error}", Path::new(source).file_name().unwrap_or_default().to_string_lossy()))?;
+        self.copied.push(directory.join(&file));
+        Ok(file)
+    }
+}
+
+impl Drop for GalgameWrites {
+    fn drop(&mut self) {
+        if self.committed { return; }
+        if let Some((path, previous)) = &self.previous_record {
+            let restored = match previous {
+                Some(bytes) => atomic_write(path, bytes).is_ok(),
+                None => fs::remove_file(path).is_ok(),
+            };
+            if !restored { return; }
+        }
+        for path in &self.copied {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
 fn save_galgame_at(library: &Path, input: SaveGalgameInput) -> Result<GalgameDocument, String> {
     let name: String = input.name.trim().chars().take(120).collect();
     if name.is_empty() {
@@ -3411,29 +3632,32 @@ fn save_galgame_at(library: &Path, input: SaveGalgameInput) -> Result<GalgameDoc
             ))
         });
     let directory = library.join(&relative_directory);
-    let is_new = existing.is_none();
     fs::create_dir_all(directory.join("characters")).map_err(message)?;
     fs::create_dir_all(directory.join("screenshots")).map_err(message)?;
     let record_path = directory.join("record.md");
-    let previous_record = fs::read(&record_path).ok();
+    let previous_record = if existing.is_some() {
+        Some(fs::read(&record_path).map_err(message)?)
+    } else {
+        None
+    };
+    let revision = Uuid::new_v4();
+    let mut writes = GalgameWrites { copied: Vec::new(), previous_record: None, committed: false };
+    let mut connection = open_database(library)?;
+    let transaction = connection.transaction().map_err(message)?;
     let timestamp = now_millis()?;
     let created_at = existing
         .as_ref()
         .map(|document| document.summary.created_at)
         .unwrap_or(timestamp);
     let cover = if let Some(source) = input.cover_source_path.as_deref() {
-        Some(atomic_copy_image(Path::new(source), &directory, "cover")?)
+        Some(writes.image(source, &directory, &format!("cover-{revision}"))?)
     } else {
         existing
             .as_ref()
             .and_then(|document| document.summary.cover_relative_path.clone())
     };
     let background = if let Some(source) = input.background_source_path.as_deref() {
-        Some(atomic_copy_image(
-            Path::new(source),
-            &directory,
-            "background",
-        )?)
+        Some(writes.image(source, &directory, &format!("background-{revision}"))?)
     } else {
         existing
             .as_ref()
@@ -3468,11 +3692,7 @@ fn save_galgame_at(library: &Path, input: SaveGalgameInput) -> Result<GalgameDoc
         }
         character_ids.push(character_id.clone());
         let avatar = if let Some(source) = character.avatar_source_path.as_deref() {
-            let file_name = atomic_copy_image(
-                Path::new(source),
-                &directory.join("characters"),
-                &character_id,
-            )?;
+            let file_name = writes.image(source, &directory.join("characters"), &format!("{character_id}-{revision}"))?;
             Some(format!("characters/{file_name}"))
         } else {
             matched.and_then(|item| item.avatar_relative_path.clone())
@@ -3485,7 +3705,7 @@ fn save_galgame_at(library: &Path, input: SaveGalgameInput) -> Result<GalgameDoc
             avatar,
             avatar_focus_x: normalized_focus(character.avatar_focus_x),
             avatar_focus_y: normalized_focus(character.avatar_focus_y),
-            avatar_zoom: normalized_zoom(character.avatar_zoom),
+            avatar_zoom: composition_zoom(character.avatar_zoom),
         });
     }
     let mut screenshot_ids = Vec::new();
@@ -3511,11 +3731,7 @@ fn save_galgame_at(library: &Path, input: SaveGalgameInput) -> Result<GalgameDoc
     }
     for source in input.new_screenshot_source_paths {
         let screenshot_id = Uuid::new_v4().to_string();
-        let file_name = atomic_copy_image(
-            Path::new(&source),
-            &directory.join("screenshots"),
-            &screenshot_id,
-        )?;
+        let file_name = writes.image(&source, &directory.join("screenshots"), &screenshot_id)?;
         screenshot_ids.push(screenshot_id.clone());
         screenshots.push(StoredGalgameScreenshot {
             id: screenshot_id,
@@ -3543,16 +3759,12 @@ fn save_galgame_at(library: &Path, input: SaveGalgameInput) -> Result<GalgameDoc
         created_at,
         updated_at: timestamp,
     };
-    atomic_write(
-        &record_path,
-        render_galgame_record(&front_matter, &input.review)?.as_bytes(),
-    )?;
+    let rendered = render_galgame_record(&front_matter, &input.review)?;
     let relative_path = relative_directory
         .join("record.md")
         .to_string_lossy()
         .replace('\\', "/");
-    let connection = open_database(library)?;
-    let database_result = connection.execute(
+    transaction.execute(
         "INSERT INTO galgames
          (id, name, original_name, publisher, status, start_date, completion_date, playtime_hours,
           score, relative_path, cover_path, background_path, cover_focus_x, cover_focus_y,
@@ -3586,15 +3798,11 @@ fn save_galgame_at(library: &Path, input: SaveGalgameInput) -> Result<GalgameDoc
             created_at,
             timestamp
         ],
-    );
-    if let Err(error) = database_result {
-        if is_new {
-            let _ = fs::remove_dir_all(&directory);
-        } else if let Some(previous) = previous_record {
-            let _ = atomic_write(&record_path, &previous);
-        }
-        return Err(message(error));
-    }
+    ).map_err(message)?;
+    atomic_write(&record_path, rendered.as_bytes())?;
+    writes.previous_record = Some((record_path, previous_record));
+    transaction.commit().map_err(message)?;
+    writes.committed = true;
     get_galgame_at(library, &id)
 }
 
@@ -3943,7 +4151,7 @@ fn organization_index_at(library: &Path) -> Result<OrganizationIndex, String> {
                 }),
                 cover_zoom: metadata
                     .as_ref()
-                    .map_or(default_zoom(), |value| normalized_zoom(value.cover_zoom)),
+                    .map_or(default_zoom(), |value| composition_zoom(value.cover_zoom)),
                 updated_at,
             }
         })
@@ -4126,7 +4334,7 @@ fn set_notebook_cover_at(
     metadata.cover_relative_path = Some(file_name.clone());
     metadata.cover_focus_x = normalized_focus(focus_x);
     metadata.cover_focus_y = normalized_focus(focus_y);
-    metadata.cover_zoom = normalized_zoom(zoom);
+    metadata.cover_zoom = composition_zoom(zoom);
     if let Err(error) = write_notebook_metadata(&directory, &metadata) {
         let _ = fs::remove_file(directory.join(file_name));
         return Err(error);
@@ -4150,7 +4358,7 @@ fn update_notebook_cover_crop_at(
     }
     metadata.cover_focus_x = normalized_focus(focus_x);
     metadata.cover_focus_y = normalized_focus(focus_y);
-    metadata.cover_zoom = normalized_zoom(zoom);
+    metadata.cover_zoom = composition_zoom(zoom);
     write_notebook_metadata(&directory, &metadata)?;
     organization_index_at(library)
 }
@@ -6201,6 +6409,22 @@ fn get_note(app: tauri::AppHandle, id: String) -> Result<NoteDocument, String> {
 }
 
 #[tauri::command]
+fn get_note_annotations(
+    app: tauri::AppHandle,
+    note_id: String,
+) -> Result<ReaderAnnotationDocument, String> {
+    get_note_annotations_at(&library_path(&app)?, &note_id)
+}
+
+#[tauri::command]
+fn save_note_annotations(
+    app: tauri::AppHandle,
+    input: SaveReaderAnnotationsInput,
+) -> Result<ReaderAnnotationDocument, String> {
+    save_note_annotations_at(&library_path(&app)?, input)
+}
+
+#[tauri::command]
 fn get_note_disk_snapshot(app: tauri::AppHandle, id: String) -> Result<NoteDiskSnapshot, String> {
     note_disk_snapshot_at(&library_path(&app)?, &id)
 }
@@ -6598,8 +6822,73 @@ fn get_galgame(app: tauri::AppHandle, id: String) -> Result<GalgameDocument, Str
     get_galgame_at(&library_path(&app)?, &id)
 }
 
+static GALGAME_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn galgame_draft_folder(library: &Path, key: &str) -> Result<PathBuf, String> {
+    let key = if key == "new" {
+        key.to_string()
+    } else {
+        Uuid::parse_str(key).map_err(|_| "档案草稿标识无效".to_string())?.to_string()
+    };
+    Ok(library.join("drafts").join("galgames").join(key))
+}
+
+#[tauri::command]
+fn read_galgame_draft(app: tauri::AppHandle, key: String) -> Result<Option<serde_json::Value>, String> {
+    let path = galgame_draft_folder(&library_path(&app)?, &key)?.join("draft.json");
+    match fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map(Some).map_err(message),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(message(error)),
+    }
+}
+
+#[tauri::command]
+fn write_galgame_draft(app: tauri::AppHandle, key: String, draft: serde_json::Value) -> Result<(), String> {
+    let directory = galgame_draft_folder(&library_path(&app)?, &key)?;
+    let bytes = serde_json::to_vec(&draft).map_err(message)?;
+    fs::create_dir_all(&directory).map_err(message)?;
+    atomic_write(&directory.join("draft.json"), &bytes)
+}
+
+fn stage_galgame_draft_image_at(library: &Path, key: &str, source: &Path) -> Result<PathBuf, String> {
+    let directory = galgame_draft_folder(library, key)?;
+    fs::create_dir_all(&directory).map_err(message)?;
+    let name = atomic_copy_image(source, &directory, &Uuid::new_v4().to_string())
+        .map_err(|error| format!("{}：{error}", source.file_name().unwrap_or_default().to_string_lossy()))?;
+    Ok(directory.join(name))
+}
+
+#[tauri::command]
+fn stage_galgame_draft_image(app: tauri::AppHandle, key: String, source: String) -> Result<String, String> {
+    stage_galgame_draft_image_at(&library_path(&app)?, &key, Path::new(&source))
+        .map(|path| path.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn clear_galgame_draft(app: tauri::AppHandle, key: String) -> Result<(), String> {
+    let directory = galgame_draft_folder(&library_path(&app)?, &key)?;
+    let draft = directory.join("draft.json");
+    if draft.is_file() {
+        fs::remove_file(draft).map_err(message)?;
+    }
+    if directory.is_dir() {
+        for entry in fs::read_dir(&directory).map_err(message)? {
+            let entry = entry.map_err(message)?;
+            let path = entry.path();
+            if entry.file_type().map_err(message)?.is_file()
+                && path.file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| Uuid::parse_str(stem).is_ok())
+            {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn save_galgame(app: tauri::AppHandle, input: SaveGalgameInput) -> Result<GalgameDocument, String> {
+    let _guard = GALGAME_WRITE_LOCK.lock().map_err(message)?;
     save_galgame_at(&library_path(&app)?, input)
 }
 
@@ -6617,6 +6906,7 @@ fn set_galgame_screenshot_favorite(
     screenshot_id: String,
     favorite: bool,
 ) -> Result<GalgameDocument, String> {
+    let _guard = GALGAME_WRITE_LOCK.lock().map_err(message)?;
     set_galgame_screenshot_favorite_at(
         &library_path(&app)?,
         &galgame_id,
@@ -6832,6 +7122,70 @@ mod tests {
             .starts_with("notes/面试笔记/并发/"));
         assert!(library.join(&moved.summary.relative_path).is_file());
         assert_eq!(list_notes_at(&library).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn saves_annotations_with_note_moves_trash_and_backup() {
+        let root = tempfile::tempdir().unwrap();
+        let library = initialize_library_at(root.path()).unwrap();
+        let note = create_note_at(
+            &library,
+            CreateNoteInput {
+                title: Some("批注测试".into()),
+                notebook: Some("阅读".into()),
+                category: Some("摘录".into()),
+                content: Some("# 标题\n\n需要圈出的正文".into()),
+            },
+        )
+        .unwrap();
+        let timestamp = now_millis().unwrap();
+        let annotation = ReaderAnnotation {
+            id: Uuid::new_v4().to_string(),
+            kind: "marker".into(),
+            anchor: "p-test-0".into(),
+            anchor_quote: "需要圈出的正文".into(),
+            color: "#d85b8c".into(),
+            width: 20.0,
+            points: vec![
+                ReaderAnnotationPoint { x: 0.1, y: 0.5 },
+                ReaderAnnotationPoint { x: 0.8, y: 0.5 },
+            ],
+            text_anchor: None,
+            comment: None,
+            created_at: timestamp,
+            updated_at: timestamp,
+        };
+        save_note_annotations_at(
+            &library,
+            SaveReaderAnnotationsInput {
+                note_id: note.summary.id.clone(),
+                annotations: vec![annotation.clone()],
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            get_note_annotations_at(&library, &note.summary.id)
+                .unwrap()
+                .annotations,
+            vec![annotation]
+        );
+
+        let moved = move_note_location_at(&library, &note.summary.id, "新笔记本", "新分类").unwrap();
+        let moved_directory = library.join(Path::new(&moved.summary.relative_path).parent().unwrap());
+        assert!(moved_directory.join("annotations.json").is_file());
+        assert!(collect_backup_payload(&library, false)
+            .unwrap()
+            .files
+            .iter()
+            .any(|(_, relative)| relative.ends_with("/annotations.json")));
+
+        move_note_to_trash_at(&library, &note.summary.id).unwrap();
+        assert!(trash_note_directory(&library, &note.summary.id)
+            .unwrap()
+            .join("annotations.json")
+            .is_file());
+        restore_note_at(&library, &note.summary.id).unwrap();
+        assert_eq!(get_note_annotations_at(&library, &note.summary.id).unwrap().annotations.len(), 1);
     }
 
     #[test]
@@ -7103,6 +7457,77 @@ mod tests {
         assert!(Path::new(&avatar_path).is_file());
         assert!(Path::new(&screenshot_path).is_file());
         assert_eq!(list_galgames_at(&library).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn galgame_failure_preserves_record_assets_and_index() {
+        let root = tempfile::tempdir().unwrap();
+        let library = initialize_library_at(root.path()).unwrap();
+        let first = root.path().join("first.png");
+        let second = root.path().join("second.png");
+        let missing = root.path().join("missing.png");
+        fs::write(&first, [137, 80, 78, 71, 13, 10, 26, 10, 1]).unwrap();
+        fs::write(&second, [137, 80, 78, 71, 13, 10, 26, 10, 2]).unwrap();
+        let fields = |name: &str, image: &Path| SaveGalgameInput {
+            id: None,
+            name: name.into(),
+            original_name: String::new(),
+            publisher: String::new(),
+            status: "想玩".into(),
+            start_date: None,
+            completion_date: None,
+            playtime_hours: None,
+            score: None,
+            review: name.into(),
+            cover_source_path: Some(image.to_string_lossy().into_owned()),
+            background_source_path: None,
+            cover_focus_x: 50.0,
+            cover_focus_y: 50.0,
+            cover_zoom: 1.0,
+            characters: vec![],
+            screenshot_ids: vec![],
+            new_screenshot_source_paths: vec![],
+        };
+        let original = save_galgame_at(&library, fields("旧版本", &first)).unwrap();
+        let record_path = library.join(&original.summary.relative_path);
+        let cover_path = Path::new(original.summary.cover_path.as_deref().unwrap());
+        let original_bytes = fs::read(&record_path).unwrap();
+        let asset_count = || fs::read_dir(&original.directory_path).unwrap().count();
+        let original_count = asset_count();
+        let update = || {
+            let mut value = fields("新版本", &second);
+            value.id = Some(original.summary.id.clone());
+            value
+        };
+        let mut invalid = update();
+        invalid.new_screenshot_source_paths.push(missing.to_string_lossy().into_owned());
+        assert!(save_galgame_at(&library, invalid).unwrap_err().contains("missing.png"));
+        assert_eq!(asset_count(), original_count);
+
+        let db = open_database(&library).unwrap();
+        db.execute_batch("CREATE TRIGGER reject_galgame BEFORE UPDATE ON galgames BEGIN SELECT RAISE(ABORT, 'fake index failure'); END;").unwrap();
+        assert!(save_galgame_at(&library, update()).unwrap_err().contains("fake index failure"));
+        assert_eq!(fs::read(&record_path).unwrap(), original_bytes);
+        assert_eq!(fs::read(cover_path).unwrap(), fs::read(&first).unwrap());
+        assert_eq!(asset_count(), original_count);
+        assert_eq!(list_galgames_at(&library).unwrap()[0].name, "旧版本");
+        db.execute_batch("DROP TRIGGER reject_galgame").unwrap();
+
+        let staged = stage_galgame_draft_image_at(&library, &original.summary.id, &second).unwrap();
+        let mut retry = update();
+        retry.cover_source_path = Some(staged.to_string_lossy().into_owned());
+        fs::rename(&second, root.path().join("moved.png")).unwrap();
+        retry.characters.push(SaveGalgameCharacterInput {
+            id: None, name: "角色".into(), level: "喜欢".into(), comment: String::new(),
+            avatar_source_path: Some(staged.to_string_lossy().into_owned()),
+            avatar_focus_x: 32.0, avatar_focus_y: 67.0, avatar_zoom: -0.75,
+        });
+        let saved = save_galgame_at(&library, retry).unwrap();
+        let reloaded = get_galgame_at(&library, &saved.summary.id).unwrap();
+        assert_eq!(reloaded.summary.name, "新版本");
+        assert_eq!(reloaded.characters[0].avatar_zoom, -0.75);
+        assert_eq!(reloaded.characters[0].avatar_focus_y, 67.0);
+        assert_eq!(fs::read(cover_path).unwrap(), fs::read(&first).unwrap());
     }
 
     #[test]
@@ -7498,6 +7923,9 @@ mod tests {
             ("findNote".into(), "Ctrl+F".into()),
             ("commandPalette".into(), "Ctrl+Shift+P".into()),
             ("openSettings".into(), "Ctrl+,".into()),
+            ("togglePlayback".into(), "Ctrl+Alt+Space".into()),
+            ("previousTrack".into(), "Ctrl+Alt+←".into()),
+            ("nextTrack".into(), "Ctrl+Alt+→".into()),
             ("bold".into(), "Ctrl+B".into()),
             ("italic".into(), "Ctrl+I".into()),
             ("link".into(), "Ctrl+K".into()),
@@ -7676,8 +8104,9 @@ mod tests {
         assert_eq!(covered.notebooks[0].cover_focus_x, 23.0);
         assert_eq!(covered.notebooks[0].cover_zoom, 1.35);
 
-        let cropped = update_notebook_cover_crop_at(&library, "旧笔记本", 40.0, 60.0, 1.6).unwrap();
+        let cropped = update_notebook_cover_crop_at(&library, "旧笔记本", 40.0, 60.0, -0.75).unwrap();
         assert_eq!(cropped.notebooks[0].cover_focus_y, 60.0);
+        assert_eq!(organization_index_at(&library).unwrap().notebooks[0].cover_zoom, -0.75);
         rename_notebook_at(&library, "旧笔记本", "新笔记本").unwrap();
         assert!(Path::new(
             &organization_index_at(&library).unwrap().notebooks[0]
@@ -8364,6 +8793,8 @@ pub fn run() {
             list_notes,
             create_note,
             get_note,
+            get_note_annotations,
+            save_note_annotations,
             get_note_disk_snapshot,
             accept_external_note,
             save_note,
@@ -8422,6 +8853,10 @@ pub fn run() {
             list_galgames,
             get_galgame,
             save_galgame,
+            read_galgame_draft,
+            write_galgame_draft,
+            stage_galgame_draft_image,
+            clear_galgame_draft,
             list_favorite_galgame_screenshots,
             set_galgame_screenshot_favorite,
             preview_local_image,
@@ -8462,6 +8897,24 @@ pub fn run() {
             ,v11::list_trashed_galgames
             ,v11::restore_galgame
             ,v11::permanently_delete_galgame
+            ,knowledge_maps::list_knowledge_maps
+            ,knowledge_maps::list_trashed_knowledge_maps
+            ,knowledge_maps::create_knowledge_map
+            ,knowledge_maps::get_knowledge_map
+            ,knowledge_maps::save_knowledge_map
+            ,knowledge_maps::snapshot_knowledge_map
+            ,knowledge_maps::list_knowledge_map_snapshots
+            ,knowledge_maps::restore_knowledge_map_snapshot
+            ,knowledge_maps::move_knowledge_map_to_trash
+            ,knowledge_maps::restore_knowledge_map
+            ,knowledge_maps::permanently_delete_knowledge_map
+            ,knowledge_maps::export_knowledge_map_json
+            ,knowledge_maps::export_knowledge_map_png
+            ,knowledge_maps::set_knowledge_map_cover
+            ,knowledge_maps::update_knowledge_map_cover_crop
+            ,knowledge_maps::clear_knowledge_map_cover
+            ,knowledge_maps::update_knowledge_map_metadata
+            ,knowledge_maps::import_knowledge_map_node_image
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -59,6 +59,39 @@ export type NoteDocument = NoteSummary & {
   assetBasePath: string;
 };
 
+export type ReaderAnnotationPoint = {
+  x: number;
+  y: number;
+};
+
+export type ReaderTextAnchor = {
+  exact: string;
+  prefix: string;
+  suffix: string;
+  start: number;
+  end: number;
+};
+
+export type ReaderAnnotation = {
+  id: string;
+  kind: "pen" | "marker" | "text";
+  anchor: string;
+  anchorQuote: string;
+  color: string;
+  width: number;
+  points: ReaderAnnotationPoint[];
+  textAnchor: ReaderTextAnchor | null;
+  comment: string | null;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type ReaderAnnotationDocument = {
+  version: 1;
+  noteId: string;
+  annotations: ReaderAnnotation[];
+};
+
 export type NoteDiskSnapshot = {
   revision: string;
   content: string;
@@ -122,6 +155,7 @@ export type PageBackgrounds = {
   bookshelf: string | null;
   music: string | null;
   bookmarks: string | null;
+  knowledgeMap: string | null;
 };
 
 export type ProfileSettings = {
@@ -181,6 +215,7 @@ export type AppearanceSettings = {
     bookshelf: SceneAppearance;
     music: SceneAppearance;
     bookmarks: SceneAppearance;
+    knowledgeMap: SceneAppearance;
   };
 };
 

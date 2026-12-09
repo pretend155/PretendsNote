@@ -421,7 +421,10 @@ fn inspect_library_health_at(library: &Path) -> Result<LibraryHealthReport, Stri
 #[tauri::command] pub(crate) fn list_quarantined_resources(app: tauri::AppHandle) -> Result<ResourceScanReport, String> { list_quarantined_resources_at(&library_path(&app)?) }
 #[tauri::command] pub(crate) fn preview_managed_resource(app: tauri::AppHandle, id: String, location: String) -> Result<String, String> { preview_managed_resource_at(&library_path(&app)?, &id, &location) }
 #[tauri::command] pub(crate) fn permanently_delete_quarantined_resources(app: tauri::AppHandle, ids: Vec<String>) -> Result<ResourceDeleteReport, String> { permanently_delete_quarantined_resources_at(&library_path(&app)?, &ids) }
-#[tauri::command] pub(crate) fn move_galgame_to_trash(app: tauri::AppHandle, id: String) -> Result<(), String> { move_galgame_to_trash_at(&library_path(&app)?, &id) }
+#[tauri::command] pub(crate) fn move_galgame_to_trash(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    let _guard = GALGAME_WRITE_LOCK.lock().map_err(message)?;
+    move_galgame_to_trash_at(&library_path(&app)?, &id)
+}
 #[tauri::command] pub(crate) fn list_trashed_galgames(app: tauri::AppHandle) -> Result<Vec<TrashedGalgame>, String> { list_trashed_galgames_at(&library_path(&app)?) }
 #[tauri::command] pub(crate) fn restore_galgame(app: tauri::AppHandle, id: String) -> Result<(), String> { restore_galgame_at(&library_path(&app)?, &id) }
 #[tauri::command] pub(crate) fn permanently_delete_galgame(app: tauri::AppHandle, id: String) -> Result<(), String> { permanently_delete_galgame_at(&library_path(&app)?, &id) }

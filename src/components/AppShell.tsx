@@ -14,6 +14,7 @@ import {
   GripHorizontal,
   Library,
   Music2,
+  Network,
   Pause,
   Play,
   SkipBack,
@@ -39,12 +40,14 @@ import {
   shouldDismissNoteRecall,
   shouldOfferNoteRecall,
 } from "../noteRecall";
+import { releaseTextInteraction } from "../interaction";
 
 const navItems = [
   { label: "首页", icon: Home, to: "/" },
   { label: "全部笔记", icon: FileText, to: "/notes" },
   { label: "笔记本", icon: Library, to: "/notebooks" },
   { label: "网址收藏", icon: Bookmark, to: "/bookmarks" },
+  { label: "知识地图", icon: Network, to: "/knowledge-maps" },
   { label: "Galgame", icon: Gamepad2, to: "/galgames" },
   { label: "学习打卡", icon: CalendarCheck, to: "/check-in" },
   { label: "音乐室", icon: Music2, to: "/music" },
@@ -54,6 +57,8 @@ const titles: Record<string, string> = {
   "/notes": "全部笔记",
   "/notebooks": "笔记本",
   "/bookmarks": "网址收藏",
+  "/knowledge-maps": "知识地图",
+  "/knowledge-map": "知识地图",
   "/note": "阅读笔记",
   "/editor": "Markdown 编辑器",
   "/templates": "模板管理",
@@ -209,6 +214,12 @@ function GlobalMiniPlayer() {
 
 export function AppShell() {
   const [collapsed, setCollapsed] = useState(false);
+  const [musicShortcutFeedback, setMusicShortcutFeedback] = useState<{
+    id: number;
+    action: "toggle" | "previous" | "next";
+    label: string;
+    title: string;
+  } | null>(null);
   const [noteRecall, setNoteRecall] = useState<{
     noteId: string;
     path: string;
@@ -221,6 +232,29 @@ export function AppShell() {
   const routeLocation = useLocation();
   const navigate = useNavigate();
   const previousRoute = useRef(routeLocation);
+  const musicFeedbackTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    const showFeedback = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        action: "toggle" | "previous" | "next";
+        label: string;
+        title: string;
+      }>).detail;
+      if (!detail) return;
+      setMusicShortcutFeedback({ ...detail, id: Date.now() });
+      if (musicFeedbackTimer.current) window.clearTimeout(musicFeedbackTimer.current);
+      musicFeedbackTimer.current = window.setTimeout(() => {
+        setMusicShortcutFeedback(null);
+        musicFeedbackTimer.current = null;
+      }, 1350);
+    };
+    window.addEventListener("pretend:music-shortcut-feedback", showFeedback);
+    return () => {
+      window.removeEventListener("pretend:music-shortcut-feedback", showFeedback);
+      if (musicFeedbackTimer.current) window.clearTimeout(musicFeedbackTimer.current);
+    };
+  }, []);
 
   useEffect(() => {
     const previous = previousRoute.current;
@@ -263,7 +297,11 @@ export function AppShell() {
       style={themeVariables(appearance.accentColor)}
     >
       <TitleBar />
-      <aside className="sidebar">
+      <aside
+        className="sidebar"
+        onPointerDownCapture={releaseTextInteraction}
+        onDragStart={(event) => event.preventDefault()}
+      >
         <div className="profile" aria-label={`${nickname}的私人书房`}>
           <div className={`avatar ${avatar ? "has-profile-image" : ""}`}>
             {avatar ? (
@@ -279,11 +317,21 @@ export function AppShell() {
             </div>
           )}
         </div>
+        <button
+          className="collapse-button sidebar-top-collapse"
+          type="button"
+          onClick={() => setCollapsed((value) => !value)}
+          aria-label={collapsed ? "展开导航" : "折叠导航"}
+          title={collapsed ? "展开导航" : "折叠导航"}
+        >
+          {collapsed ? <ChevronRight size={17} /> : <ChevronLeft size={17} />}
+        </button>
         <nav className="main-nav" aria-label="主导航">
           {navItems.map(({ label, icon: Icon, to }) => (
             <NavLink
               key={label}
               to={to}
+              draggable={false}
               end={to === "/"}
               className={({ isActive }) =>
                 isActive ? "nav-item active" : "nav-item"
@@ -298,6 +346,7 @@ export function AppShell() {
         <div className="sidebar-footer sidebar-utility-zone">
           <NavLink
             to="/settings"
+            draggable={false}
             className={({ isActive }) =>
               isActive ? "nav-item active" : "nav-item"
             }
@@ -307,6 +356,7 @@ export function AppShell() {
           </NavLink>
           <NavLink
             to="/trash"
+            draggable={false}
             className={({ isActive }) =>
               isActive ? "nav-item active" : "nav-item"
             }
@@ -314,29 +364,25 @@ export function AppShell() {
             <Trash2 size={18} />
             <span>回收站</span>
           </NavLink>
-          <button
-            className="collapse-button"
-            type="button"
-            onClick={() => setCollapsed((value) => !value)}
-            aria-label={collapsed ? "展开导航" : "折叠导航"}
-          >
-            {collapsed ? (
-              <ChevronRight size={17} />
-            ) : (
-              <>
-                <ChevronLeft size={17} />
-                <span>折叠导航</span>
-              </>
-            )}
-          </button>
         </div>
       </aside>
       <main className="page">
-        <RouteErrorBoundary key={routeLocation.key}>
+        <RouteErrorBoundary key={routeLocation.pathname}>
           <Outlet />
         </RouteErrorBoundary>
       </main>
       <GlobalMiniPlayer />
+      {musicShortcutFeedback && (
+        <section key={musicShortcutFeedback.id} className="music-shortcut-feedback" role="status" aria-live="polite">
+          <span className="music-shortcut-feedback-icon" aria-hidden="true">
+            {musicShortcutFeedback.action === "previous" ? <SkipBack size={18} /> : musicShortcutFeedback.action === "next" ? <SkipForward size={18} /> : <Music2 size={18} />}
+          </span>
+          <span>
+            <strong>{musicShortcutFeedback.label}</strong>
+            <small>{musicShortcutFeedback.title}</small>
+          </span>
+        </section>
+      )}
       {noteRecall && (
         <section
           key={noteRecall.expiresAt}

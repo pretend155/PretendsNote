@@ -6,8 +6,9 @@ import { DEFAULT_SHORTCUTS, mergedShortcuts, type ShortcutMap } from './shortcut
 import { cloneAppearance, DEFAULT_APPEARANCE } from './appearance'
 import { DEFAULT_READER_SETTINGS } from './reader'
 import { DEFAULT_ASSISTANT_SETTINGS } from './assistant'
+import { loadMusicEffects, normalizeMusicEffects, type MusicEffectsSettings } from './musicEffects'
 
-export type BackgroundKind = 'home' | 'checkIn' | 'galgame' | 'bookshelf' | 'music' | 'bookmarks'
+export type BackgroundKind = 'home' | 'checkIn' | 'galgame' | 'bookshelf' | 'music' | 'bookmarks' | 'knowledgeMap'
 
 type Preferences = {
   background: string
@@ -16,6 +17,7 @@ type Preferences = {
   bookshelfBackground: string
   musicBackground: string
   bookmarksBackground: string
+  knowledgeMapBackground: string
   nickname: string
   avatar: string
   reduceMotion: boolean
@@ -24,6 +26,7 @@ type Preferences = {
   readerSettings: ReaderSettings
   assistantSettings: AssistantSettings
   assistantSettingsLoaded: boolean
+  musicEffects: MusicEffectsSettings
   saveBackground: (kind: BackgroundKind, sourcePath: string | null) => Promise<void>
   setPreviewBackground: (kind: BackgroundKind, value: string) => void
   refreshBackgrounds: () => Promise<void>
@@ -38,6 +41,7 @@ type Preferences = {
   saveAssistantSettings: (value: AssistantSettings) => Promise<void>
   previewAssistantSettings: (value: AssistantSettings) => void
   refreshAssistantSettings: () => Promise<void>
+  setMusicEffects: (value: MusicEffectsSettings) => void
 }
 
 const PreferencesContext = createContext<Preferences | null>(null)
@@ -51,6 +55,7 @@ function urls(value: PageBackgrounds) {
     bookshelf: value.bookshelf ? convertFileSrc(value.bookshelf) : '',
     music: value.music ? convertFileSrc(value.music) : '',
     bookmarks: value.bookmarks ? convertFileSrc(value.bookmarks) : '',
+    knowledgeMap: value.knowledgeMap ? convertFileSrc(value.knowledgeMap) : '',
   }
 }
 
@@ -62,6 +67,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [bookshelfBackground, setBookshelfBackground] = useState('')
   const [musicBackground, setMusicBackground] = useState('')
   const [bookmarksBackground, setBookmarksBackground] = useState('')
+  const [knowledgeMapBackground, setKnowledgeMapBackground] = useState('')
   const [nickname, setNickname] = useState('Pretend')
   const [avatar, setAvatar] = useState('')
   const [reduceMotion, setReduceMotionState] = useState(() => localStorage.getItem('pretends-note-reduce-motion') === 'true')
@@ -70,6 +76,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [readerSettings, setReaderSettings] = useState<ReaderSettings>(DEFAULT_READER_SETTINGS)
   const [assistantSettings, setAssistantSettings] = useState<AssistantSettings>(DEFAULT_ASSISTANT_SETTINGS)
   const [assistantSettingsLoaded, setAssistantSettingsLoaded] = useState(false)
+  const [musicEffects, setMusicEffectsState] = useState(loadMusicEffects)
 
   const apply = useCallback((value: PageBackgrounds) => {
     const next = urls(value)
@@ -79,6 +86,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     setBookshelfBackground(next.bookshelf)
     setMusicBackground(next.music)
     setBookmarksBackground(next.bookmarks)
+    setKnowledgeMapBackground(next.knowledgeMap)
   }, [])
 
   const refreshBackgrounds = useCallback(async () => {
@@ -156,6 +164,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     if (kind === 'bookshelf') setBookshelfBackground(value)
     if (kind === 'music') setMusicBackground(value)
     if (kind === 'bookmarks') setBookmarksBackground(value)
+    if (kind === 'knowledgeMap') setKnowledgeMapBackground(value)
   }, [])
 
   const saveShortcuts = useCallback(async (next: ShortcutMap) => {
@@ -187,6 +196,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     bookshelfBackground,
     musicBackground,
     bookmarksBackground,
+    knowledgeMapBackground,
     nickname,
     avatar,
     reduceMotion,
@@ -195,6 +205,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     readerSettings,
     assistantSettings,
     assistantSettingsLoaded,
+    musicEffects,
     saveBackground,
     setPreviewBackground,
     refreshBackgrounds,
@@ -208,11 +219,16 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     saveAssistantSettings,
     previewAssistantSettings,
     refreshAssistantSettings,
+    setMusicEffects(value) {
+      const next = normalizeMusicEffects(value)
+      setMusicEffectsState(next)
+      localStorage.setItem('pretends-note-music-effects', JSON.stringify(next))
+    },
     setReduceMotion(value) {
       setReduceMotionState(value)
       localStorage.setItem('pretends-note-reduce-motion', String(value))
     },
-  }), [appearance, assistantSettings, assistantSettingsLoaded, avatar, background, bookmarksBackground, bookshelfBackground, checkInBackground, galgameBackground, musicBackground, nickname, previewAssistantSettings, readerSettings, reduceMotion, refreshAppearance, refreshAssistantSettings, refreshBackgrounds, refreshProfile, refreshReaderSettings, saveAppearance, saveAssistantSettings, saveBackground, saveProfile, saveReaderSettings, saveShortcuts, setPreviewBackground, shortcuts])
+  }), [appearance, assistantSettings, assistantSettingsLoaded, avatar, background, bookmarksBackground, bookshelfBackground, checkInBackground, galgameBackground, knowledgeMapBackground, musicBackground, musicEffects, nickname, previewAssistantSettings, readerSettings, reduceMotion, refreshAppearance, refreshAssistantSettings, refreshBackgrounds, refreshProfile, refreshReaderSettings, saveAppearance, saveAssistantSettings, saveBackground, saveProfile, saveReaderSettings, saveShortcuts, setPreviewBackground, shortcuts])
 
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>
 }

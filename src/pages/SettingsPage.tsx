@@ -12,6 +12,7 @@ import {
   LayoutTemplate,
   LoaderCircle,
   Music2,
+  Sparkles,
   Cat,
   RotateCcw,
   UserRound,
@@ -20,6 +21,7 @@ import {
 import { useEffect, useState } from "react";
 import { useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { AnimeSelect } from "../components/AnimeSelect";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useNavigate } from "react-router-dom";
 import { usePreferences } from "../preferences";
@@ -64,6 +66,8 @@ export function SettingsPage() {
     assistantSettingsLoaded,
     saveAssistantSettings,
     previewAssistantSettings,
+    musicEffects,
+    setMusicEffects,
   } = usePreferences();
   const {
     libraryPath,
@@ -385,9 +389,19 @@ export function SettingsPage() {
         </article>
       </section>
 
+      <section className={`music-effects-settings ${musicEffects.enabled ? "" : "is-off"}`}>
+        <header><span className="music-effects-settings-icon"><Sparkles size={21} /></span><div><p className="setting-label">Local listening glow</p><h2>局部氛围动效</h2><span>只在唱片、播放键和当前歌词附近响应，不遮挡背景与内容。</span></div><label className="music-effects-master"><span>{musicEffects.enabled ? "已开启" : "已关闭"}</span><input type="checkbox" checked={musicEffects.enabled} onChange={(event) => setMusicEffects({ ...musicEffects, enabled: event.target.checked })} /></label></header>
+        <div className="music-effects-control-grid">
+          <label><div><strong>黑胶呼吸光</strong><span>只沿唱片边缘轻轻明灭，不再扩散到画面。</span></div><input type="checkbox" checked={musicEffects.vinylGlow} disabled={!musicEffects.enabled} onChange={(event) => setMusicEffects({ ...musicEffects, vinylGlow: event.target.checked })} /></label>
+          <label><div><strong>歌词进度光</strong><span>用一条短流光提示当前歌词的播放进度。</span></div><input type="checkbox" checked={musicEffects.lyricGlow} disabled={!musicEffects.enabled} onChange={(event) => setMusicEffects({ ...musicEffects, lyricGlow: event.target.checked })} /></label>
+          <label><div><strong>播放键心跳</strong><span>播放时让中央按钮保持低频、柔和的呼吸。</span></div><input type="checkbox" checked={musicEffects.playPulse} disabled={!musicEffects.enabled} onChange={(event) => setMusicEffects({ ...musicEffects, playPulse: event.target.checked })} /></label>
+        </div>
+        {reduceMotion && <p className="music-effects-motion-note">当前已开启“减少动态效果”，音乐室仅保留静态高光，不运行呼吸和唱片动画。</p>}
+      </section>
+
       <section className="library-location"><HardDrive size={18} /><div><strong>当前资料库</strong><span>{desktop ? libraryPath : "浏览器视觉预览（未连接本地资料库）"}</span></div><button className="secondary-button compact" disabled={!desktop || Boolean(dataWorking)} onClick={() => void chooseExistingLibrary()}><FolderInput size={14} />切换已有资料库</button></section>
 
-      {autoBackup && <section className="auto-backup-settings"><header><div><p className="setting-label">Automatic backup</p><h2>自动备份与滚动保留</h2><span>笔记、Galgame 完整档案与图片始终备份；音乐可单独选择。新备份校验成功后才清理旧自动备份。</span></div><label className="auto-backup-toggle"><span>{autoBackup.enabled ? "已启用" : "未启用"}</span><input type="checkbox" checked={autoBackup.enabled} onChange={event => setAutoBackup({ ...autoBackup, enabled: event.target.checked })} /></label></header><div className="auto-backup-grid"><label><span>备份频率</span><select value={autoBackup.frequency} onChange={event => setAutoBackup({ ...autoBackup, frequency: event.target.value as "daily" | "weekly" })}><option value="daily">每天检查一次</option><option value="weekly">每周检查一次</option></select></label><label><span>保留最近</span><select value={autoBackup.keepCount} onChange={event => setAutoBackup({ ...autoBackup, keepCount: Number(event.target.value) })}>{[3,5,7,10,20,50].map(count => <option value={count} key={count}>{count} 份</option>)}</select></label><label className="auto-backup-path"><span>保存位置</span><div><input readOnly value={autoBackup.destinationPath} placeholder="请选择资料库之外的文件夹" /><button className="secondary-button compact" onClick={() => void chooseAutoBackupDestination()}><FolderInput size={14} />选择</button></div></label><label className="auto-backup-music"><input type="checkbox" checked={autoBackup.includeMusic} onChange={event => setAutoBackup({ ...autoBackup, includeMusic: event.target.checked })} /><span><strong>包含本地音乐</strong><small>Galgame 无需勾选，始终完整包含</small></span></label></div><footer><div>{autoBackup.lastSuccessAt ? `上次成功：${new Date(autoBackup.lastSuccessAt).toLocaleString("zh-CN")}` : "还没有自动备份记录"}{autoBackupMessage && <small>{autoBackupMessage}</small>}</div><button className="secondary-button" disabled={autoBackupWorking || !autoBackup.destinationPath} onClick={() => void runAutoBackupNow()}>{autoBackupWorking && <LoaderCircle className="spin" size={14} />}立即备份</button><button className="primary-button" disabled={autoBackupWorking} onClick={() => void saveAutoBackup()}>保存设置</button></footer></section>}
+      {autoBackup && <section className="auto-backup-settings"><header><div><p className="setting-label">Automatic backup</p><h2>自动备份与滚动保留</h2><span>笔记、Galgame 完整档案与图片始终备份；音乐可单独选择。新备份校验成功后才清理旧自动备份。</span></div><label className="auto-backup-toggle"><span>{autoBackup.enabled ? "已启用" : "未启用"}</span><input type="checkbox" checked={autoBackup.enabled} onChange={event => setAutoBackup({ ...autoBackup, enabled: event.target.checked })} /></label></header><div className="auto-backup-grid"><label><span>备份频率</span><AnimeSelect value={autoBackup.frequency} onChange={event => setAutoBackup({ ...autoBackup, frequency: event.target.value as "daily" | "weekly" })}><option value="daily">每天检查一次</option><option value="weekly">每周检查一次</option></AnimeSelect></label><label><span>保留最近</span><AnimeSelect value={autoBackup.keepCount} onChange={event => setAutoBackup({ ...autoBackup, keepCount: Number(event.target.value) })}>{[3,5,7,10,20,50].map(count => <option value={count} key={count}>{count} 份</option>)}</AnimeSelect></label><label className="auto-backup-path"><span>保存位置</span><div><input readOnly value={autoBackup.destinationPath} placeholder="请选择资料库之外的文件夹" /><button className="secondary-button compact" onClick={() => void chooseAutoBackupDestination()}><FolderInput size={14} />选择</button></div></label><label className="auto-backup-music"><input type="checkbox" checked={autoBackup.includeMusic} onChange={event => setAutoBackup({ ...autoBackup, includeMusic: event.target.checked })} /><span><strong>包含本地音乐</strong><small>Galgame 无需勾选，始终完整包含</small></span></label></div><footer><div>{autoBackup.lastSuccessAt ? `上次成功：${new Date(autoBackup.lastSuccessAt).toLocaleString("zh-CN")}` : "还没有自动备份记录"}{autoBackupMessage && <small>{autoBackupMessage}</small>}</div><button className="secondary-button" disabled={autoBackupWorking || !autoBackup.destinationPath} onClick={() => void runAutoBackupNow()}>{autoBackupWorking && <LoaderCircle className="spin" size={14} />}立即备份</button><button className="primary-button" disabled={autoBackupWorking} onClick={() => void saveAutoBackup()}>保存设置</button></footer></section>}
 
       <section className="data-tools-settings">
         <header><p className="setting-label">数据与创作工具</p><h2>把旧纸页带进来，也为整间书房留一份副本</h2><span>导入先预检；恢复只创建新资料库，不覆盖当前资料。</span></header>
@@ -404,15 +418,15 @@ export function SettingsPage() {
       <section className="assistant-settings-panel">
         <header><div className="assistant-settings-icon"><Cat size={22} /></div><div><p className="setting-label">Live2D mascot</p><h2>看板娘设置</h2><span>调整 NOIR 的位置、台词与视线反馈；模型和配置完全保存在本地。</span></div><label className="assistant-master-toggle"><span>{assistantDraft.enabled ? "已启用" : "未启用"}</span><input type="checkbox" checked={assistantDraft.enabled} onChange={event => setAssistantDraft({ ...assistantDraft, enabled: event.target.checked })} /></label></header>
         <div className="assistant-setting-grid">
-          <label><span>初始位置</span><select value={assistantDraft.side} onChange={event => setAssistantDraft({ ...assistantDraft, side: event.target.value as "left" | "right", placement: "docked", positionX: null, positionY: null })}><option value="left">左下角侧栏</option><option value="right">右下角</option></select></label>
-          <label><span>摆放方式</span><select value={assistantDraft.mode} onChange={event => setAssistantDraft({ ...assistantDraft, mode: event.target.value as "fixed" | "draggable" })}><option value="draggable">直接拖动角色</option><option value="fixed">固定在初始位置</option></select></label>
-          <label><span>角色尺寸</span><select value={assistantDraft.size} onChange={event => setAssistantDraft({ ...assistantDraft, size: event.target.value as "small" | "medium" | "large", placement: "docked", positionX: null, positionY: null })}><option value="small">小</option><option value="medium">中</option><option value="large">大</option></select></label>
-          <label><span>气泡时长</span><select value={assistantDraft.bubbleDuration} onChange={event => setAssistantDraft({ ...assistantDraft, bubbleDuration: Number(event.target.value) })}><option value={3000}>3 秒</option><option value={4500}>4.5 秒</option><option value={6000}>6 秒</option><option value={8000}>8 秒</option></select></label>
+          <label><span>初始位置</span><AnimeSelect value={assistantDraft.side} onChange={event => setAssistantDraft({ ...assistantDraft, side: event.target.value as "left" | "right", placement: "docked", positionX: null, positionY: null })}><option value="left">左下角侧栏</option><option value="right">右下角</option></AnimeSelect></label>
+          <label><span>摆放方式</span><AnimeSelect value={assistantDraft.mode} onChange={event => setAssistantDraft({ ...assistantDraft, mode: event.target.value as "fixed" | "draggable" })}><option value="draggable">直接拖动角色</option><option value="fixed">固定在初始位置</option></AnimeSelect></label>
+          <label><span>角色尺寸</span><AnimeSelect value={assistantDraft.size} onChange={event => setAssistantDraft({ ...assistantDraft, size: event.target.value as "small" | "medium" | "large", placement: "docked", positionX: null, positionY: null })}><option value="small">小</option><option value="medium">中</option><option value="large">大</option></AnimeSelect></label>
+          <label><span>气泡时长</span><AnimeSelect value={assistantDraft.bubbleDuration} onChange={event => setAssistantDraft({ ...assistantDraft, bubbleDuration: Number(event.target.value) })}><option value={3000}>3 秒</option><option value={4500}>4.5 秒</option><option value={6000}>6 秒</option><option value={8000}>8 秒</option></AnimeSelect></label>
         </div>
         <div className="assistant-tracking-grid">
           <label><span>眼球跟随强度<strong>{assistantDraft.eyeTrackingStrength}%</strong></span><input type="range" min="0" max="100" value={assistantDraft.eyeTrackingStrength} onChange={event => setAssistantDraft({ ...assistantDraft, eyeTrackingStrength: Number(event.target.value) })} /></label>
           <label><span>头部转动强度<strong>{assistantDraft.headTrackingStrength}%</strong></span><input type="range" min="0" max="100" value={assistantDraft.headTrackingStrength} onChange={event => setAssistantDraft({ ...assistantDraft, headTrackingStrength: Number(event.target.value) })} /></label>
-          <label><span>跟随平滑度</span><select value={assistantDraft.trackingSmoothing} onChange={event => setAssistantDraft({ ...assistantDraft, trackingSmoothing: event.target.value as AssistantSettings["trackingSmoothing"] })}><option value="soft">柔和</option><option value="standard">标准</option><option value="responsive">灵敏</option></select></label>
+          <label><span>跟随平滑度</span><AnimeSelect value={assistantDraft.trackingSmoothing} onChange={event => setAssistantDraft({ ...assistantDraft, trackingSmoothing: event.target.value as AssistantSettings["trackingSmoothing"] })}><option value="soft">柔和</option><option value="standard">标准</option><option value="responsive">灵敏</option></AnimeSelect></label>
         </div>
         <div className="assistant-switch-grid">
           <label><div><strong>鼠标视线跟随</strong><span>眼睛和头部轻微跟随指针。</span></div><input type="checkbox" checked={assistantDraft.eyeTracking} onChange={event => setAssistantDraft({ ...assistantDraft, eyeTracking: event.target.checked })} /></label>

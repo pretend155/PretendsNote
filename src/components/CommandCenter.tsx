@@ -14,6 +14,7 @@ import {
   type ShortcutAction,
 } from "../shortcuts";
 import { usePreferences } from "../preferences";
+import { useMusicPlayer } from "../musicPlayer";
 
 type Overlay = "quick" | "commands" | null;
 type PaletteCommand = {
@@ -40,6 +41,7 @@ export function CommandCenter() {
   const location = useLocation();
   const { notes, desktop } = useLibrary();
   const { shortcuts, reduceMotion, setReduceMotion } = usePreferences();
+  const { current, playing, adjacent, togglePlay } = useMusicPlayer();
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
@@ -63,6 +65,15 @@ export function CommandCenter() {
   function runEditor(command: string) {
     close();
     editorEvent(command);
+  }
+
+  function announceMusicShortcut(action: "toggle" | "previous" | "next") {
+    const label = action === "toggle"
+      ? playing ? "已暂停" : "继续播放"
+      : action === "previous" ? "切换到上一首" : "切换到下一首";
+    window.dispatchEvent(new CustomEvent("pretend:music-shortcut-feedback", {
+      detail: { action, label, title: current?.title || "本地音乐" },
+    }));
   }
 
   const commands = useMemo<PaletteCommand[]>(() => {
@@ -130,6 +141,39 @@ export function CommandCenter() {
         keywords: "settings preferences 设置",
         shortcut: shortcuts.openSettings,
         run: () => go("/settings"),
+      },
+      {
+        id: "toggle-playback",
+        title: "播放 / 暂停",
+        detail: "切换当前歌曲的播放状态",
+        keywords: "music play pause toggle 音乐 播放 暂停",
+        shortcut: shortcuts.togglePlayback,
+        run: () => {
+          togglePlay();
+          close();
+        },
+      },
+      {
+        id: "previous-track",
+        title: "播放上一首",
+        detail: "切换到当前播放队列的上一首歌曲",
+        keywords: "music previous track 音乐 上一首",
+        shortcut: shortcuts.previousTrack,
+        run: () => {
+          adjacent(-1);
+          close();
+        },
+      },
+      {
+        id: "next-track",
+        title: "播放下一首",
+        detail: "切换到当前播放队列的下一首歌曲",
+        keywords: "music next track 音乐 下一首",
+        shortcut: shortcuts.nextTrack,
+        run: () => {
+          adjacent(1);
+          close();
+        },
       },
       {
         id: "motion",
@@ -200,7 +244,7 @@ export function CommandCenter() {
         run: () => runEditor("cover"),
       },
     ];
-  }, [desktop, editor, reduceMotion, shortcuts]);
+  }, [adjacent, desktop, editor, reduceMotion, shortcuts, togglePlay]);
 
   const commandResults = useMemo(() => {
     const value = query.trim().toLocaleLowerCase();
@@ -255,6 +299,16 @@ export function CommandCenter() {
       else if (match === "newNote") {
         if (desktop) navigate("/editor/new");
       } else if (match === "openSettings") navigate("/settings");
+      else if (match === "togglePlayback") {
+        togglePlay();
+        announceMusicShortcut("toggle");
+      } else if (match === "previousTrack") {
+        adjacent(-1);
+        announceMusicShortcut("previous");
+      } else if (match === "nextTrack") {
+        adjacent(1);
+        announceMusicShortcut("next");
+      }
       else
         editorEvent(
           match === "saveNote" ? "save" : match === "findNote" ? "find" : match,
@@ -262,7 +316,7 @@ export function CommandCenter() {
     }
     window.addEventListener("keydown", keyboard);
     return () => window.removeEventListener("keydown", keyboard);
-  }, [desktop, editor, navigate, overlay, shortcuts]);
+  }, [adjacent, current?.title, desktop, editor, navigate, overlay, playing, shortcuts, togglePlay]);
 
   function overlayKey(event: ReactKeyboardEvent<HTMLInputElement>) {
     if (event.key === "Escape") {

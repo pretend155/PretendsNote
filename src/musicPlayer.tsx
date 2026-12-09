@@ -11,6 +11,7 @@ import {
 } from "react";
 import { useLibrary } from "./library";
 import { nextQueueIndex, queueAfterTrackRemoval, type PlayMode } from "./musicQueue";
+import { describeMediaState, recordMusicDiagnostic } from "./musicDiagnostics";
 import type { MusicTrack } from "./types";
 
 export type { PlayMode } from "./musicQueue";
@@ -108,6 +109,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
       setDuration(0);
     }
     localStorage.setItem("pretends-note-last-track", track.id);
+    recordMusicDiagnostic("track-selected", { trackId: track.id, changed, shouldPlay });
     if (desktop) void invoke("mark_music_played", { id: track.id });
     if (!shouldPlay) return;
     window.setTimeout(() => {
@@ -233,11 +235,21 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
           setDuration(event.currentTarget.duration || 0);
           setPlaybackError("");
         }}
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
-        onEnded={handleEnded}
-        onError={() => {
+        onPlay={(event) => {
+          setPlaying(true);
+          recordMusicDiagnostic("media-play", { trackId: currentId, ...describeMediaState(event.currentTarget) });
+        }}
+        onPause={(event) => {
           setPlaying(false);
+          recordMusicDiagnostic("media-pause", { trackId: currentId, ...describeMediaState(event.currentTarget) });
+        }}
+        onEnded={(event) => {
+          recordMusicDiagnostic("media-ended", { trackId: currentId, ...describeMediaState(event.currentTarget) });
+          handleEnded();
+        }}
+        onError={(event) => {
+          setPlaying(false);
+          recordMusicDiagnostic("media-error", { trackId: currentId, ...describeMediaState(event.currentTarget) });
           if (current) setPlaybackError(`无法播放《${current.title}》。文件可能已移动、损坏或格式不受支持。`);
         }}
         muted={muted}

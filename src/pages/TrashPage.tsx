@@ -1,12 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
-import { AlertTriangle, Disc3, Eye, FileImage, FileText, Gamepad2, HeartPulse, History, LoaderCircle, Music2, RotateCcw, ScanSearch, Trash2, X } from "lucide-react";
+import { AlertTriangle, Disc3, Eye, FileImage, FileText, Gamepad2, HeartPulse, History, LoaderCircle, Music2, Network, RotateCcw, ScanSearch, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLibrary } from "../library";
 import { useMusicPlayer } from "../musicPlayer";
 import type { LibraryHealthReport, ResourceCleanupReport, ResourceDeleteReport, ResourceScanReport, TrashedGalgame, TrashedMusicTrack, TrashedNote, UnusedResource } from "../types";
+import type { KnowledgeMapSummary } from "../knowledgeMaps";
 
-type Tab = "notes" | "music" | "galgames" | "resources";
-type DeleteTarget = { kind: "note"; item: TrashedNote } | { kind: "music"; item: TrashedMusicTrack } | { kind: "galgame"; item: TrashedGalgame };
+type Tab = "notes" | "maps" | "music" | "galgames" | "resources";
+type DeleteTarget = { kind: "note"; item: TrashedNote } | { kind: "map"; item: KnowledgeMapSummary } | { kind: "music"; item: TrashedMusicTrack } | { kind: "galgame"; item: TrashedGalgame };
 const deletedDate = new Intl.DateTimeFormat("zh-CN", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const formatBytes = (size: number) => size < 1024 ? `${size} B` : size < 1024 ** 2 ? `${(size / 1024).toFixed(1)} KB` : `${(size / 1024 ** 2).toFixed(2)} MB`;
 
@@ -16,6 +17,7 @@ export function TrashPage() {
   const [tab, setTab] = useState<Tab>("notes");
   const [trashedMusic, setTrashedMusic] = useState<TrashedMusicTrack[]>([]);
   const [trashedGalgames, setTrashedGalgames] = useState<TrashedGalgame[]>([]);
+  const [trashedMaps, setTrashedMaps] = useState<KnowledgeMapSummary[]>([]);
   const [resources, setResources] = useState<ResourceScanReport | null>(null);
   const [health, setHealth] = useState<LibraryHealthReport | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
@@ -30,8 +32,8 @@ export function TrashPage() {
 
   const refreshOtherTrash = useCallback(async () => {
     if (!desktop) return;
-    const [music, games] = await Promise.all([invoke<TrashedMusicTrack[]>("list_trashed_music"), invoke<TrashedGalgame[]>("list_trashed_galgames")]);
-    setTrashedMusic(music); setTrashedGalgames(games);
+    const [music, games, maps] = await Promise.all([invoke<TrashedMusicTrack[]>("list_trashed_music"), invoke<TrashedGalgame[]>("list_trashed_galgames"), invoke<KnowledgeMapSummary[]>("list_trashed_knowledge_maps")]);
+    setTrashedMusic(music); setTrashedGalgames(games); setTrashedMaps(maps);
   }, [desktop]);
   const refreshQuarantine = useCallback(async () => {
     if (!desktop) return;
@@ -40,10 +42,11 @@ export function TrashPage() {
   }, [desktop]);
   useEffect(() => { void Promise.all([refreshTrash(), refreshOtherTrash(), refreshQuarantine()]).catch(reason => setError(String(reason))); }, [refreshOtherTrash, refreshQuarantine, refreshTrash]);
 
-  async function restore(kind: "note" | "music" | "galgame", id: string) {
+  async function restore(kind: "note" | "map" | "music" | "galgame", id: string) {
     if (workingId) return; setWorkingId(id); setError("");
     try {
       if (kind === "note") await restoreNote(id);
+      if (kind === "map") await invoke("restore_knowledge_map", { id });
       if (kind === "music") { await invoke("restore_music", { trackId: id }); await refreshTracks(); }
       if (kind === "galgame") { await invoke("restore_galgame", { id }); await refreshGalgames(); }
       await refreshOtherTrash();
@@ -53,6 +56,7 @@ export function TrashPage() {
     if (!deleteTarget || workingId) return; const { kind, item } = deleteTarget; setWorkingId(item.id); setError("");
     try {
       if (kind === "note") await permanentlyDeleteNote(item.id);
+      if (kind === "map") await invoke("permanently_delete_knowledge_map", { id: item.id });
       if (kind === "music") await invoke("permanently_delete_music", { trackId: item.id });
       if (kind === "galgame") await invoke("permanently_delete_galgame", { id: item.id });
       await refreshOtherTrash(); setDeleteTarget(null);
@@ -87,8 +91,8 @@ export function TrashPage() {
     } catch (reason) { setError(String(reason)); } finally { setWorkingId(""); }
   }
 
-  const total = trashedNotes.length + trashedMusic.length + trashedGalgames.length;
-  const currentItems = tab === "notes" ? trashedNotes : tab === "music" ? trashedMusic : trashedGalgames;
+  const total = trashedNotes.length + trashedMaps.length + trashedMusic.length + trashedGalgames.length;
+  const currentItems = tab === "notes" ? trashedNotes : tab === "music" ? trashedMusic : tab === "galgames" ? trashedGalgames : [];
   const selectedSize = useMemo(() => resources?.items.filter(item => selected.includes(item.id)).reduce((sum, item) => sum + item.sizeBytes, 0) || 0, [resources, selected]);
   const quarantineSelectedSize = useMemo(() => quarantineBox?.items.filter(item => quarantineSelected.includes(item.id)).reduce((sum, item) => sum + item.sizeBytes, 0) || 0, [quarantineBox, quarantineSelected]);
 
@@ -97,18 +101,20 @@ export function TrashPage() {
     <header className="page-heading trash-heading"><div><p>Recovery & care</p><h1>回收站与资源整理 <span>{total} 项</span></h1></div><div className="retention-note"><History size={16} /><span>回收内容保留 30 天；资源清理先移入隔离区</span></div></header>
     <nav className="trash-kind-tabs" aria-label="回收站内容类型">
       <button className={tab === "notes" ? "active" : ""} onClick={() => setTab("notes")}><FileText size={16} /><span>笔记</span><small>{trashedNotes.length}</small></button>
+      <button className={tab === "maps" ? "active" : ""} onClick={() => setTab("maps")}><Network size={16} /><span>知识地图</span><small>{trashedMaps.length}</small></button>
       <button className={tab === "music" ? "active" : ""} onClick={() => setTab("music")}><Music2 size={16} /><span>音乐</span><small>{trashedMusic.length}</small></button>
       <button className={tab === "galgames" ? "active" : ""} onClick={() => setTab("galgames")}><Gamepad2 size={16} /><span>Galgame</span><small>{trashedGalgames.length}</small></button>
       <button className={tab === "resources" ? "active" : ""} onClick={() => setTab("resources")}><ScanSearch size={16} /><span>资源整理</span><small>{resources?.items.length || 0}</small></button>
     </nav>
     {error && <div className="trash-error"><AlertTriangle size={16} />{error}</div>}
-    {tab !== "resources" && Boolean(currentItems.length) && <section className="trash-list">{currentItems.map(item => {
+    {tab === "maps" && Boolean(trashedMaps.length) && <section className="trash-list">{trashedMaps.map(item => { const daysRemaining = Math.max(0, 30 - Math.floor((Date.now() - (item.deletedAt || Date.now())) / 86_400_000)); return <article key={item.id}><div className="trash-note-mark map-mark"><Network size={20} /></div><div className="trash-note-copy"><h2>{item.title}</h2><p>{item.nodeCount} 个节点 · {item.noteCount} 篇关联笔记</p></div><div className="trash-note-time"><span>删除于</span><strong>{deletedDate.format(new Date(item.deletedAt || Date.now()))}</strong></div><span className="remaining-days">剩余 {daysRemaining} 天</span><div className="trash-actions"><button className="secondary-button compact" onClick={() => void restore("map", item.id)} disabled={Boolean(workingId)}>{workingId === item.id ? <LoaderCircle className="spin" size={15} /> : <RotateCcw size={15} />}恢复</button><button className="danger-button compact" onClick={() => setDeleteTarget({ kind: "map", item })} disabled={Boolean(workingId)}><Trash2 size={14} />永久删除</button></div></article> })}</section>}
+    {tab !== "resources" && tab !== "maps" && Boolean(currentItems.length) && <section className="trash-list">{currentItems.map(item => {
       const kind = tab === "notes" ? "note" : tab === "music" ? "music" : "galgame";
       const title = "title" in item ? item.title : "name" in item ? item.name : "未命名";
       const detail = "notebook" in item ? `${item.notebook} / ${item.category}` : "artist" in item ? item.artist || "未知歌手" : "完整档案与图片";
       return <article key={item.id}><div className={`trash-note-mark ${kind}-mark`}>{kind === "music" ? <Disc3 size={20} /> : kind === "galgame" ? <Gamepad2 size={20} /> : <span>{title.slice(0,1)}</span>}</div><div className="trash-note-copy"><h2>{title}</h2><p>{detail}</p></div><div className="trash-note-time"><span>删除于</span><strong>{deletedDate.format(new Date(item.deletedAt))}</strong></div><span className="remaining-days">剩余 {item.daysRemaining} 天</span><div className="trash-actions"><button className="secondary-button compact" onClick={() => void restore(kind, item.id)} disabled={Boolean(workingId)}>{workingId === item.id ? <LoaderCircle className="spin" size={15} /> : <RotateCcw size={15} />}恢复</button><button className="danger-button compact" onClick={() => setDeleteTarget({ kind, item } as DeleteTarget)} disabled={Boolean(workingId)}><Trash2 size={14} />永久删除</button></div></article>;
     })}</section>}
-    {tab !== "resources" && !currentItems.length && <section className="trash-empty"><div>{tab === "galgames" ? <Gamepad2 size={28} /> : tab === "music" ? <Disc3 size={28} /> : <FileText size={27} />}</div><p>这里没有待恢复内容</p><span>移除的内容会在这里安全保留 30 天。</span></section>}
+    {tab !== "resources" && (tab === "maps" ? !trashedMaps.length : !currentItems.length) && <section className="trash-empty"><div>{tab === "maps" ? <Network size={28} /> : tab === "galgames" ? <Gamepad2 size={28} /> : tab === "music" ? <Disc3 size={28} /> : <FileText size={27} />}</div><p>这里没有待恢复内容</p><span>移除的内容会在这里安全保留 30 天。</span></section>}
     {tab === "resources" && <section className="resource-center">
       <div className="resource-actions"><article><HeartPulse size={22} /><div><strong>资料库健康检查</strong><span>检查 SQLite、核心目录、文件规模和未引用资源。</span></div><button className="secondary-button" onClick={() => void checkHealth()} disabled={Boolean(workingId)}>{workingId === "health" && <LoaderCircle className="spin" size={14} />}开始检查</button></article><article><ScanSearch size={22} /><div><strong>扫描未引用资源</strong><span>当前扫描笔记附件、角色图片和游戏截图，不会自动删除。</span></div><button className="primary-button" onClick={() => void scanResources()} disabled={Boolean(workingId)}>{workingId === "scan" && <LoaderCircle className="spin" size={14} />}扫描资源</button></article></div>
       {health && <div className="health-report"><h2>{health.databaseOk && !health.missingCoreDirectories.length ? "资料库结构正常" : "资料库需要关注"}</h2><div><span>文件 {health.totalFileCount} 个</span><span>占用 {formatBytes(health.totalSizeBytes)}</span><span>未引用 {health.unusedResourceCount} 个</span></div>{health.warnings.map(item => <p key={item}><AlertTriangle size={14} />{item}</p>)}</div>}
