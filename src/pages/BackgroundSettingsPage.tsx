@@ -343,7 +343,7 @@ export function BackgroundSettingsPage() {
               <option value="low">节能</option><option value="normal">标准</option><option value="high">极致</option>
             </select>
           </label>
-          {([['glow', '光标高光与镭射反光'], ['transitions', '页面、侧栏与弹窗动画'], ['tint', 'Galgame 封面取色'], ['ripple', '主题切换扩散']] as const).map(([key, label]) =>
+          {([['glow', '光标高光与镭射反光'], ['transitions', '页面、侧栏与弹窗动画'], ['tint', 'Galgame 封面取色'], ['ripple', '主题切换扩散'], ['clicks', '点击光波']] as const).map(([key, label]) =>
             <label key={key}>{label}
               <input type="checkbox" checked={ambientEffects[key]} disabled={!ambientEffects.enabled}
                 onChange={event => setAmbientEffects({ ...ambientEffects, [key]: event.target.checked })} />

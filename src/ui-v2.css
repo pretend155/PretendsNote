@@ -1959,3 +1959,36 @@
   background: var(--field-bg);
   border: 1px solid var(--v2-border);
 }
+
+/* V3.1 文字衬底与玻璃高光 */
+.click-wave {
+  position: fixed;
+  z-index: 3000;
+  pointer-events: none;
+  width: 34px;
+  height: 34px;
+  margin: -17px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  box-shadow: inset 0 0 10px currentColor;
+}
+.app:not([data-theme-skin="starry-night"]) .welcome-slide-stage[data-bright="false"] .welcome-readability-gradient {
+  background: linear-gradient(100deg,#fffafdf5,#f7f6fbd9 39%,transparent 73%) !important;
+}
+.app[data-theme-skin="starry-night"] .welcome-slide-stage[data-bright="true"] .welcome-readability-gradient {
+  background: linear-gradient(100deg,#141126fa,#19152dde 40%,transparent 76%) !important;
+}
+.app .tunable-scene-background :is(.page-heading,.section-heading) {
+  background: var(--v2-surface-strong);
+  border-radius: 16px;
+  padding: 12px 16px;
+  backdrop-filter: blur(16px);
+}
+.app :is(.glass-panel,.note-card,.galgame-library-card,.v2-skin-console) {
+  outline: 1px solid var(--v2-border-bright);
+  outline-offset: -2px;
+  backdrop-filter: blur(18px) saturate(135%);
+}
+.app :is(.note-card,.galgame-library-card):focus-visible {
+  outline: 2px solid var(--primary);
+}

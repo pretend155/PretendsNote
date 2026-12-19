@@ -1,3 +1,4 @@
+import { useVisualFeedback } from './useVisualFeedback'
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
@@ -334,6 +335,7 @@ export function AppShell() {
     !assistantSettings.collapsed &&
     assistantSettings.side === "left" &&
     assistantSettings.placement !== "free";
+  useVisualFeedback(ambientEffects, reduceMotion);
   const routeLocation = useLocation();
   const navigate = useNavigate();
   const previousRoute = useRef(routeLocation);

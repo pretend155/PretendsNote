@@ -67,6 +67,28 @@ export function HomePage() {
   const monthProgress = Math.min(100, Math.round((stats.monthCount / monthDaysTotal) * 100));
   const activeFavorite = favorites[slide];
   const activeSlide = activeFavorite ? convertFileSrc(activeFavorite.path) : background;
+  const [brightSlide, setBrightSlide] = useState(false);
+  useEffect(() => {
+    setBrightSlide(false);
+    if (!activeSlide) return;
+    const image = new Image();
+    image.crossOrigin = "anonymous";
+    image.onload = () => {
+      const sample = document.createElement("canvas");
+      sample.width = sample.height = 8;
+      const context = sample.getContext("2d");
+      if (!context) return;
+      context.drawImage(image, 0, 0, 8, 8);
+      const pixels = context.getImageData(0, 0, 4, 8).data;
+      let brightness = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        brightness += pixels[i] * .21 + pixels[i + 1] * .72 + pixels[i + 2] * .07;
+      }
+      setBrightSlide(brightness / 32 > 145);
+    };
+    image.src = activeSlide;
+    return () => { image.onload = null; };
+  }, [activeSlide]);
   function showSlide(next: number) {
     if (!favorites.length) return;
     const normalized = (next + favorites.length) % favorites.length;
@@ -110,7 +132,7 @@ export function HomePage() {
         <div className="preview-banner">浏览器视觉预览 · 数据不会保存</div>
       )}
       <section className={`welcome-panel ${activeFavorite ? "has-favorite-slide" : ""}`} style={sceneVariables("", appearance.scenes.welcome)} onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onFocus={() => setPaused(true)} onBlur={() => setPaused(false)} onKeyDown={event => { if (event.key === "ArrowLeft") showSlide(slide - 1); if (event.key === "ArrowRight") showSlide(slide + 1) }}>
-        <div className="welcome-slide-stage" data-auto-fit={appearance.scenes.welcome.fit === "cover" && (appearance.scenes.welcome.zoom ?? 1) === 1 && (appearance.scenes.welcome.focusX ?? 50) === 50 && (appearance.scenes.welcome.focusY ?? 50) === 50} aria-hidden="true">
+        <div className="welcome-slide-stage" data-bright={brightSlide} data-auto-fit={appearance.scenes.welcome.fit === "cover" && (appearance.scenes.welcome.zoom ?? 1) === 1 && (appearance.scenes.welcome.focusX ?? 50) === 50 && (appearance.scenes.welcome.focusY ?? 50) === 50} aria-hidden="true">
           {activeSlide && <div className="welcome-extension" style={{ backgroundImage: 'url(' + activeSlide + ')' }} />}
           {outgoingSlide && <div className="welcome-slide-layer outgoing" style={{ backgroundImage: `url(${outgoingSlide})` }} />}
           <div key={activeSlide} className={`welcome-slide-layer ${outgoingSlide ? "incoming" : "current"}`} style={{ backgroundImage: `url(${activeSlide})` }} />

@@ -40,6 +40,7 @@ export type AmbientEffectsSettings = {
   glow: boolean
   transitions: boolean
   tint: boolean
+  clicks: boolean
   ripple: boolean
 }
 
@@ -53,6 +54,7 @@ export const DEFAULT_AMBIENT_EFFECTS: AmbientEffectsSettings = {
   glow: true,
   transitions: true,
   tint: true,
+  clicks: true,
   ripple: true,
 }
 
@@ -76,6 +78,7 @@ export function normalizeAmbientEffects(value: unknown): AmbientEffectsSettings 
     glow: input.glow !== false,
     transitions: input.transitions !== false,
     tint: input.tint !== false,
+    clicks: input.clicks !== false,
     ripple: input.ripple !== false,
     enabled: typeof input.enabled === 'boolean' ? input.enabled : DEFAULT_AMBIENT_EFFECTS.enabled,
     particles: typeof input.particles === 'boolean' ? input.particles : DEFAULT_AMBIENT_EFFECTS.particles,
