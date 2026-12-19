@@ -33,7 +33,7 @@
 
 /* 2. 主题皮肤语义变量（保留 .app 内联的 --primary / --primary-deep / --lavender / --sky） */
 .app[data-theme-skin="sakura-glass"],
-:root[data-theme-skin="sakura-glass"] .v2-share-dialog {
+:root[data-theme-skin="sakura-glass"] :is(.v2-share-dialog, .v2-skin-popover) {
   --v2-bg-canvas: radial-gradient(circle at 12% 8%, rgba(255, 222, 238, 0.55), transparent 36%),
     radial-gradient(circle at 88% 12%, rgba(214, 206, 248, 0.45), transparent 38%),
     linear-gradient(150deg, #faf5f8 0%, #f3edf7 52%, #eef4fa 100%);
@@ -59,7 +59,7 @@
 }
 
 .app[data-theme-skin="aurora-prism"],
-:root[data-theme-skin="aurora-prism"] .v2-share-dialog {
+:root[data-theme-skin="aurora-prism"] :is(.v2-share-dialog, .v2-skin-popover) {
   --v2-bg-canvas: radial-gradient(circle at 14% 14%, rgba(144, 224, 239, 0.45), transparent 36%),
     radial-gradient(circle at 86% 18%, rgba(199, 168, 248, 0.42), transparent 38%),
     radial-gradient(circle at 52% 92%, rgba(252, 194, 222, 0.35), transparent 40%),
@@ -86,7 +86,7 @@
 }
 
 .app[data-theme-skin="starry-night"],
-:root[data-theme-skin="starry-night"] .v2-share-dialog {
+:root[data-theme-skin="starry-night"] :is(.v2-share-dialog, .v2-skin-popover) {
   color-scheme: dark;
   --ink: #eee9f6;
   --muted: #a69cb8;

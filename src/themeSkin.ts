@@ -1,4 +1,4 @@
-export type ThemeSkinId = 'sakura-glass' | 'starry-night' | 'aurora-prism'
+export type ThemeSkinId = 'sakura-glass' | 'starry-night' | 'aurora-prism' | 'maple-dusk' | 'first-snow' | 'summer-sky'
 
 export type ThemeSkinMeta = {
   id: ThemeSkinId
@@ -29,6 +29,27 @@ export const THEME_SKINS: readonly ThemeSkinMeta[] = [
     subtitle: '霓虹薄纱渐变 × 幻彩玻璃折射',
     mode: 'light',
     swatches: ['#f2f9fd', '#5aa6e8', '#b87ce8'],
+  },
+  {
+    id: 'maple-dusk',
+    name: '枫染暮秋',
+    subtitle: '暖杏纸笺 · 夕照与飘枫',
+    mode: 'light',
+    swatches: ['#fff0d6', '#b9532a', '#d49b41'],
+  },
+  {
+    id: 'first-snow',
+    name: '初雪物语',
+    subtitle: '雾蓝冰晶 · 静谧飘雪',
+    mode: 'light',
+    swatches: ['#f3faff', '#4876a7', '#97bbda'],
+  },
+  {
+    id: 'summer-sky',
+    name: '青空夏日',
+    subtitle: '海盐薄荷 · 萤火与晴空',
+    mode: 'light',
+    swatches: ['#dff9f1', '#087e75', '#4db9d1'],
   },
 ] as const
 
@@ -62,10 +83,13 @@ export const THEME_SKIN_STORAGE_KEY = 'pretends-note-theme-skin'
 export const AMBIENT_EFFECTS_STORAGE_KEY = 'pretends-note-ambient-effects'
 
 export function normalizeThemeSkin(value: unknown): ThemeSkinId {
-  if (value === 'sakura-glass' || value === 'starry-night' || value === 'aurora-prism') {
-    return value
-  }
-  return DEFAULT_THEME_SKIN
+  return THEME_SKINS.find(skin => skin.id === value)?.id ?? DEFAULT_THEME_SKIN
+}
+
+export function skinAccent(id: ThemeSkinId, accent: string): string {
+  if (accent.toUpperCase() !== '#D8759A' || id === 'starry-night') return accent
+  if (id === 'aurora-prism') return '#347FCA'
+  return THEME_SKINS.find(skin => skin.id === id)?.swatches[1] ?? accent
 }
 
 export function normalizeAmbientEffects(value: unknown): AmbientEffectsSettings {

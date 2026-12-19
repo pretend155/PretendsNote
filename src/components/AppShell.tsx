@@ -14,6 +14,10 @@ import {
   Gamepad2,
   Home,
   GripHorizontal,
+  PanelsTopLeft,
+  Leaf,
+  Snowflake,
+  Waves,
   Library,
   MoonStar,
   Music2,
@@ -44,7 +48,7 @@ import { useMusicPlayer } from "../musicPlayer";
 import { StudyAssistant } from "./StudyAssistant";
 import { AmbientBackdrop } from "./AmbientBackdrop";
 import { OverlayPortal } from "./OverlayPortal";
-import { THEME_SKINS, type ThemeSkinId } from "../themeSkin";
+import { skinAccent, THEME_SKINS, type ThemeSkinId } from "../themeSkin";
 import { useLibrary } from "../library";
 import {
   parseNoteRoute,
@@ -87,6 +91,9 @@ const titles: Record<string, string> = {
 };
 
 function SkinIcon({ skin }: { skin: ThemeSkinId }) {
+  if (skin === "maple-dusk") return <Leaf size={14} />;
+  if (skin === "first-snow") return <Snowflake size={14} />;
+  if (skin === "summer-sky") return <Waves size={14} />;
   if (skin === "starry-night") return <MoonStar size={14} />;
   if (skin === "aurora-prism") return <Sparkles size={14} />;
   return <Sun size={14} />;
@@ -125,6 +132,12 @@ function TitleBar() {
       </div>
       <div className="titlebar-right">
         <div className="titlebar-tools" aria-label="快捷视觉与搜索工具">
+          {location.pathname === "/" && (
+            <button type="button" className="titlebar-tool-btn" aria-label="首页布局"
+              onClick={() => window.dispatchEvent(new Event("pretend:edit-home-layout"))}>
+              <PanelsTopLeft size={14} />布局
+            </button>
+          )}
           <button
             type="button"
             className="titlebar-search-pill"
@@ -405,7 +418,7 @@ export function AppShell() {
       data-ambient={ambientEffects.enabled ? "on" : "off"}
       data-glow={ambientEffects.enabled && ambientEffects.glow && !reduceMotion}
       data-transitions={ambientEffects.enabled && ambientEffects.transitions && !reduceMotion}
-      style={themeVariables(themeSkin === "aurora-prism" && appearance.accentColor.toUpperCase() === "#D8759A" ? "#347FCA" : appearance.accentColor)}
+      style={themeVariables(skinAccent(themeSkin, appearance.accentColor))}
     >
       <AmbientBackdrop />
       <TitleBar />

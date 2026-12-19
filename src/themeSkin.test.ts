@@ -13,11 +13,14 @@ import {
 } from './themeSkin'
 
 describe('theme skin & ambient effects settings', () => {
-  it('provides three distinct skins with light and dark modes', () => {
+  it('provides six distinct skins with light and dark modes', () => {
     expect(THEME_SKINS.map((item) => item.id)).toEqual([
       'sakura-glass',
       'starry-night',
       'aurora-prism',
+      'maple-dusk',
+      'first-snow',
+      'summer-sky',
     ])
     expect(themeSkinMode('sakura-glass')).toBe('light')
     expect(themeSkinMode('starry-night')).toBe('dark')

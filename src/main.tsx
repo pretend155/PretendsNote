@@ -12,6 +12,7 @@ import './artbook-design.css'
 import '@xyflow/react/dist/style.css'
 import './knowledge-maps.css'
 import './ui-v2.css'
+import './home-layout.css'
 
 window.addEventListener('error', (event) => {
   recordMusicDiagnostic('window-error', {

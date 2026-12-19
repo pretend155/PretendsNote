@@ -37,7 +37,7 @@ import {
   themeVariables,
 } from "../appearance";
 import type { AppearanceSettings, MusicVisualSettings, SceneAppearance } from "../types";
-import { THEME_SKINS } from "../themeSkin";
+import { skinAccent, THEME_SKINS } from "../themeSkin";
 import { CroppedImage, ImageCropDialog, type CropValues } from "../components/ImageCropDialog";
 
 type SceneKind = BackgroundKind | "welcome";
@@ -302,7 +302,7 @@ export function BackgroundSettingsPage() {
   }
 
   return (
-    <div className="settings-page background-settings-page" style={themeVariables(draft.accentColor)}>
+    <div className="settings-page background-settings-page" style={themeVariables(skinAccent(themeSkin, draft.accentColor))}>
       <button className="back-link" onClick={() => navigate("/settings")}><ArrowLeft size={16} />返回设置</button>
       <header className="page-heading diy-background-heading">
         <div><p>DIY Background</p><h1>外观与背景</h1><span>先定书房的皮肤与主色，再为每个场景调出舒服的光线。</span></div>
@@ -358,7 +358,7 @@ export function BackgroundSettingsPage() {
             />
           </label>
           <label>
-            <span><Sparkles size={15} /> Canvas 粒子（樱花 / 星尘 / 极光）</span>
+            <span><Sparkles size={15} /> 主题粒子</span>
             <input
               type="checkbox"
               checked={ambientEffects.particles}

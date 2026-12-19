@@ -15,17 +15,17 @@ type Particle = {
 }
 
 function createParticle(width: number, height: number, skin: ThemeSkinId, initial = false): Particle {
-  if (skin === 'sakura-glass') {
+  if (skin === 'sakura-glass' || skin === 'maple-dusk' || skin === 'first-snow') {
     return {
       x: Math.random() * width,
       y: initial ? Math.random() * height : -20,
       vx: -0.25 + Math.random() * 0.55,
       vy: 0.35 + Math.random() * 0.55,
-      size: 4 + Math.random() * 5.5,
+      size: skin === 'first-snow' ? 1.5 + Math.random() * 2.5 : 4 + Math.random() * 5.5,
       alpha: 0.28 + Math.random() * 0.34,
       phase: Math.random() * Math.PI * 2,
       spin: (Math.random() - 0.5) * 0.025,
-      hue: 335 + Math.random() * 20,
+      hue: skin === 'maple-dusk' ? 12 + Math.random() * 25 : 335 + Math.random() * 20,
     }
   }
   if (skin === 'starry-night') {
@@ -50,13 +50,13 @@ function createParticle(width: number, height: number, skin: ThemeSkinId, initia
     alpha: 0.12 + Math.random() * 0.16,
     phase: Math.random() * Math.PI * 2,
     spin: 0.008 + Math.random() * 0.016,
-    hue: 190 + Math.random() * 110,
+    hue: skin === 'summer-sky' ? 65 + Math.random() * 45 : 190 + Math.random() * 110,
   }
 }
 
 /**
  * 轻量低耗底层氛围光晕与 Canvas 粒子层，
- * 支持 3 套皮肤风格切换、窗口失焦自动暂停与减少动画兜底。
+ * 支持多套皮肤风格切换、窗口失焦自动暂停与减少动画兜底。
  */
 export function AmbientBackdrop() {
   const { themeSkin, ambientEffects, reduceMotion } = usePreferences()
@@ -108,7 +108,7 @@ export function AmbientBackdrop() {
         const p = particles[i]
         p.phase += p.spin
 
-        if (themeSkin === 'sakura-glass') {
+        if (themeSkin === 'sakura-glass' || themeSkin === 'maple-dusk' || themeSkin === 'first-snow') {
           p.x += p.vx + Math.sin(p.phase) * 0.25
           p.y += p.vy
           if (p.y > height + 24 || p.x < -30 || p.x > width + 30) {
@@ -120,9 +120,31 @@ export function AmbientBackdrop() {
           context.rotate(p.phase * 1.4)
           context.fillStyle = `hsla(${p.hue}, 78%, 78%, ${p.alpha})`
           context.beginPath()
-          context.moveTo(0, -p.size * 0.7)
-          context.bezierCurveTo(p.size * 0.85, -p.size * 0.4, p.size * 0.75, p.size * 0.75, 0, p.size)
-          context.bezierCurveTo(-p.size * 0.75, p.size * 0.75, -p.size * 0.85, -p.size * 0.4, 0, -p.size * 0.7)
+          if (themeSkin === 'first-snow') {
+            context.fillStyle = 'rgba(225, 242, 255, ' + (p.alpha + 0.25) + ')'
+            context.strokeStyle = 'rgba(110, 160, 214, 0.5)'
+            context.arc(0, 0, p.size, 0, Math.PI * 2)
+            context.stroke()
+          } else if (themeSkin === 'maple-dusk') {
+            context.fillStyle = 'hsla(' + p.hue + ', 84%, 53%, ' + p.alpha + ')'
+            context.scale(p.size, p.size)
+            context.moveTo(0, -1)
+            context.lineTo(.25, -.31)
+            context.lineTo(.83, -.6)
+            context.lineTo(.56, .03)
+            context.lineTo(1, .32)
+            context.lineTo(.09, .55)
+            context.lineTo(0, 1)
+            context.lineTo(-.09, .55)
+            context.lineTo(-1, .32)
+            context.lineTo(-.56, .03)
+            context.lineTo(-.83, -.6)
+            context.lineTo(-.25, -.31)
+          } else {
+            context.moveTo(0, -p.size * 0.7)
+            context.bezierCurveTo(p.size * 0.85, -p.size * 0.4, p.size * 0.75, p.size * 0.75, 0, p.size)
+            context.bezierCurveTo(-p.size * 0.75, p.size * 0.75, -p.size * 0.85, -p.size * 0.4, 0, -p.size * 0.7)
+          }
           context.fill()
           context.restore()
         } else if (themeSkin === 'starry-night') {
@@ -145,7 +167,10 @@ export function AmbientBackdrop() {
           }
           const pulse = p.alpha * (0.65 + 0.35 * Math.sin(p.phase))
           const grad = context.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.size)
-          grad.addColorStop(0, `hsla(${p.hue}, 85%, 78%, ${pulse})`)
+          if (themeSkin === 'summer-sky') {
+            grad.addColorStop(0, 'rgba(228, 255, 142, ' + pulse * 3.5 + ')')
+            grad.addColorStop(0.18, 'rgba(124, 204, 47, ' + pulse + ')')
+          } else grad.addColorStop(0, `hsla(${p.hue}, 85%, 78%, ${pulse})`)
           grad.addColorStop(1, `hsla(${p.hue}, 85%, 78%, 0)`)
           context.fillStyle = grad
           context.beginPath()
@@ -209,11 +234,13 @@ export function AmbientBackdrop() {
   if (!ambientEffects.enabled) return null
 
   return (
-    <div className={`v2-ambient-backdrop skin-${themeSkin}`} aria-hidden="true">
-      <div className="v2-aurora-orb orb-1" />
-      <div className="v2-aurora-orb orb-2" />
-      <div className="v2-aurora-orb orb-3" />
-      {particlesActive && <canvas ref={canvasRef} className="v2-ambient-canvas" />}
-    </div>
+    <>
+      <div className={`v2-ambient-backdrop skin-${themeSkin}`} aria-hidden="true">
+        <div className="v2-aurora-orb orb-1" />
+        <div className="v2-aurora-orb orb-2" />
+        <div className="v2-aurora-orb orb-3" />
+      </div>
+      {particlesActive && <canvas ref={canvasRef} className="v2-ambient-canvas" aria-hidden="true" />}
+    </>
   )
 }
