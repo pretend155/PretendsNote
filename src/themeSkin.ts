@@ -36,6 +36,11 @@ export type AmbientEffectsSettings = {
   enabled: boolean
   particles: boolean
   cardTilt: boolean
+  quality: 'low' | 'normal' | 'high'
+  glow: boolean
+  transitions: boolean
+  tint: boolean
+  ripple: boolean
 }
 
 export const DEFAULT_THEME_SKIN: ThemeSkinId = 'sakura-glass'
@@ -44,6 +49,11 @@ export const DEFAULT_AMBIENT_EFFECTS: AmbientEffectsSettings = {
   enabled: true,
   particles: true,
   cardTilt: true,
+  quality: 'normal',
+  glow: true,
+  transitions: true,
+  tint: true,
+  ripple: true,
 }
 
 export const THEME_SKIN_STORAGE_KEY = 'pretends-note-theme-skin'
@@ -62,6 +72,11 @@ export function normalizeAmbientEffects(value: unknown): AmbientEffectsSettings 
   }
   const input = value as Partial<AmbientEffectsSettings>
   return {
+    quality: input.quality === 'low' || input.quality === 'high' ? input.quality : 'normal',
+    glow: input.glow !== false,
+    transitions: input.transitions !== false,
+    tint: input.tint !== false,
+    ripple: input.ripple !== false,
     enabled: typeof input.enabled === 'boolean' ? input.enabled : DEFAULT_AMBIENT_EFFECTS.enabled,
     particles: typeof input.particles === 'boolean' ? input.particles : DEFAULT_AMBIENT_EFFECTS.particles,
     cardTilt: typeof input.cardTilt === 'boolean' ? input.cardTilt : DEFAULT_AMBIENT_EFFECTS.cardTilt,

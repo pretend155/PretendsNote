@@ -22,7 +22,7 @@ export function TiltCard({
 
   function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
     onPointerMove?.(event)
-    if (!active) return
+    if (!active && (!ambientEffects.enabled || !ambientEffects.glow || reduceMotion)) return
     const rect = event.currentTarget.getBoundingClientRect()
     if (!rect.width || !rect.height) return
     const px = (event.clientX - rect.left) / rect.width

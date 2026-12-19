@@ -29,6 +29,7 @@ describe('theme skin & ambient effects settings', () => {
     expect(normalizeThemeSkin('starry-night')).toBe('starry-night')
     expect(normalizeAmbientEffects(null)).toEqual(DEFAULT_AMBIENT_EFFECTS)
     expect(normalizeAmbientEffects({ enabled: false, cardTilt: 'yes' })).toEqual({
+      ...DEFAULT_AMBIENT_EFFECTS,
       enabled: false,
       particles: true,
       cardTilt: true,
@@ -48,10 +49,11 @@ describe('theme skin & ambient effects settings', () => {
     expect(loadAmbientEffects(storage)).toEqual(DEFAULT_AMBIENT_EFFECTS)
 
     saveThemeSkin('starry-night', storage)
-    saveAmbientEffects({ enabled: true, particles: false, cardTilt: true }, storage)
+    saveAmbientEffects({ ...DEFAULT_AMBIENT_EFFECTS, enabled: true, particles: false, cardTilt: true }, storage)
 
     expect(loadThemeSkin(storage)).toBe('starry-night')
     expect(loadAmbientEffects(storage)).toEqual({
+      ...DEFAULT_AMBIENT_EFFECTS,
       enabled: true,
       particles: false,
       cardTilt: true,

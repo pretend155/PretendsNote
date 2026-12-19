@@ -72,7 +72,9 @@ export function AmbientBackdrop() {
     let width = window.innerWidth
     let height = window.innerHeight
     let dpr = Math.min(window.devicePixelRatio || 1, 2)
-    const count = themeSkin === 'aurora-prism' ? 22 : 30
+    const count = { low: 12, normal: 30, high: 60 }[ambientEffects.quality]
+    const interval = 1000 / { low: 20, normal: 40, high: 60 }[ambientEffects.quality]
+    let previous = 0
     let particles: Particle[] = []
     let rafId = 0
     let meteorTimer = 0
@@ -87,19 +89,19 @@ export function AmbientBackdrop() {
       canvas.style.width = `${width}px`
       canvas.style.height = `${height}px`
       context.setTransform(dpr, 0, 0, dpr, 0, 0)
-      if (!particles.length) {
-        particles = Array.from({ length: count }, () => createParticle(width, height, themeSkin, true))
-      }
+      particles = Array.from({ length: count }, () => createParticle(width, height, themeSkin, true))
     }
 
     resize()
     window.addEventListener('resize', resize)
 
-    const tick = () => {
-      if (document.hidden) {
+    const tick = (time: number) => {
+      if (document.hidden || !document.hasFocus()) return
+      if (time - previous < interval - 1) {
         rafId = window.requestAnimationFrame(tick)
         return
       }
+      previous = time
       context.clearRect(0, 0, width, height)
 
       for (let i = 0; i < particles.length; i += 1) {
@@ -189,12 +191,20 @@ export function AmbientBackdrop() {
       rafId = window.requestAnimationFrame(tick)
     }
 
-    rafId = window.requestAnimationFrame(tick)
+    const resume = () => {
+      window.cancelAnimationFrame(rafId)
+      rafId = window.requestAnimationFrame(tick)
+    }
+    resume()
+    window.addEventListener('focus', resume)
+    document.addEventListener('visibilitychange', resume)
     return () => {
+      window.removeEventListener('focus', resume)
+      document.removeEventListener('visibilitychange', resume)
       window.removeEventListener('resize', resize)
       window.cancelAnimationFrame(rafId)
     }
-  }, [particlesActive, themeSkin])
+  }, [particlesActive, themeSkin, ambientEffects.quality])
 
   if (!ambientEffects.enabled) return null
 

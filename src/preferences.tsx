@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom'
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { heroAsset } from './data/mock'
@@ -53,7 +54,7 @@ type Preferences = {
   previewAssistantSettings: (value: AssistantSettings) => void
   refreshAssistantSettings: () => Promise<void>
   setMusicEffects: (value: MusicEffectsSettings) => void
-  setThemeSkin: (value: ThemeSkinId) => void
+  setThemeSkin: (value: ThemeSkinId, point?: { clientX: number; clientY: number }) => void
   setAmbientEffects: (value: AmbientEffectsSettings) => void
 }
 
@@ -250,8 +251,22 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       setReduceMotionState(value)
       localStorage.setItem('pretends-note-reduce-motion', String(value))
     },
-    setThemeSkin(value) {
-      setThemeSkinState(saveThemeSkin(value))
+    setThemeSkin(value, point) {
+      const apply = () => setThemeSkinState(saveThemeSkin(value))
+      if (!point || !document.startViewTransition || !ambientEffects.enabled || !ambientEffects.ripple ||
+          reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches || value === themeSkin) {
+        apply()
+        return
+      }
+      const x = point.clientX
+      const y = point.clientY
+      const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))
+      const transition = document.startViewTransition(() => flushSync(apply))
+      void transition.ready.then(() => {
+        document.documentElement.animate({
+          clipPath: [0, radius].map(r => 'circle(' + r + 'px at ' + x + 'px ' + y + 'px)')
+        }, { duration: 480, easing: 'ease-out', pseudoElement: '::view-transition-new(root)' })
+      }).catch(() => undefined)
     },
     setAmbientEffects(value) {
       setAmbientEffectsState(saveAmbientEffects(value))

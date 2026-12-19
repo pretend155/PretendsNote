@@ -319,7 +319,7 @@ export function BackgroundSettingsPage() {
               key={skin.id}
               type="button"
               className={`v2-skin-card ${themeSkin === skin.id ? "active" : ""}`}
-              onClick={() => setThemeSkin(skin.id)}
+              onClick={event => setThemeSkin(skin.id, event)}
             >
               <div className="v2-skin-card-preview" data-preview-skin={skin.id}>
                 <span className="preview-bar" />
@@ -335,7 +335,20 @@ export function BackgroundSettingsPage() {
             </button>
           ))}
         </div>
+        <h3>视觉特效</h3>
         <div className="v2-ambient-toggles">
+          <label>特效品质
+            <select value={ambientEffects.quality} disabled={!ambientEffects.enabled}
+              onChange={event => setAmbientEffects({ ...ambientEffects, quality: event.target.value as typeof ambientEffects.quality })}>
+              <option value="low">节能</option><option value="normal">标准</option><option value="high">极致</option>
+            </select>
+          </label>
+          {([['glow', '光标高光与镭射反光'], ['transitions', '页面、侧栏与弹窗动画'], ['tint', 'Galgame 封面取色'], ['ripple', '主题切换扩散']] as const).map(([key, label]) =>
+            <label key={key}>{label}
+              <input type="checkbox" checked={ambientEffects[key]} disabled={!ambientEffects.enabled}
+                onChange={event => setAmbientEffects({ ...ambientEffects, [key]: event.target.checked })} />
+            </label>
+          )}
           <label>
             <span><Wand2 size={15} /> 开启氛围光晕与特效总开关</span>
             <input
@@ -354,7 +367,7 @@ export function BackgroundSettingsPage() {
             />
           </label>
           <label>
-            <span><SwatchBook size={15} /> 3D 卡片微倾与光标镜面流光</span>
+            <span><SwatchBook size={15} /> 3D 卡片微倾</span>
             <input
               type="checkbox"
               checked={ambientEffects.cardTilt}

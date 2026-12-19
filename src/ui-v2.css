@@ -32,7 +32,8 @@
 }
 
 /* 2. 主题皮肤语义变量（保留 .app 内联的 --primary / --primary-deep / --lavender / --sky） */
-.app[data-theme-skin="sakura-glass"] {
+.app[data-theme-skin="sakura-glass"],
+:root[data-theme-skin="sakura-glass"] .v2-share-dialog {
   --v2-bg-canvas: radial-gradient(circle at 12% 8%, rgba(255, 222, 238, 0.55), transparent 36%),
     radial-gradient(circle at 88% 12%, rgba(214, 206, 248, 0.45), transparent 38%),
     linear-gradient(150deg, #faf5f8 0%, #f3edf7 52%, #eef4fa 100%);
@@ -57,7 +58,8 @@
   --v2-pill-hover: rgba(215, 92, 135, 0.09);
 }
 
-.app[data-theme-skin="aurora-prism"] {
+.app[data-theme-skin="aurora-prism"],
+:root[data-theme-skin="aurora-prism"] .v2-share-dialog {
   --v2-bg-canvas: radial-gradient(circle at 14% 14%, rgba(144, 224, 239, 0.45), transparent 36%),
     radial-gradient(circle at 86% 18%, rgba(199, 168, 248, 0.42), transparent 38%),
     radial-gradient(circle at 52% 92%, rgba(252, 194, 222, 0.35), transparent 40%),
@@ -83,7 +85,8 @@
   --v2-pill-hover: rgba(102, 146, 224, 0.11);
 }
 
-.app[data-theme-skin="starry-night"] {
+.app[data-theme-skin="starry-night"],
+:root[data-theme-skin="starry-night"] .v2-share-dialog {
   color-scheme: dark;
   --ink: #eee9f6;
   --muted: #a69cb8;
@@ -1004,14 +1007,7 @@
 .search-box input,
 .galgame-filter-panel input,
 .bookmark-filters input,
-.galgame-form input,
-.galgame-form textarea,
-.character-edit-fields input,
-.character-edit-fields textarea,
-.galgame-review-editor textarea,
-.source-pane textarea,
-input,
-textarea {
+.source-pane textarea {
   color: var(--v2-ink);
 }
 
@@ -1764,6 +1760,11 @@ textarea {
   font-size: 12px;
 }
 
+.v2-share-control-group textarea::placeholder {
+  color: var(--v2-muted);
+  opacity: 1;
+}
+
 .v2-share-control-group small {
   justify-self: end;
   font-size: 11px;
@@ -1810,4 +1811,151 @@ textarea {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
+}
+
+/* 超宽轮播保留原图构图，手动调焦优先 */
+.welcome-extension { display: none; }
+.welcome-slide-stage { container-type: size; }
+@container (aspect-ratio > 5/2) {
+  .welcome-slide-stage[data-auto-fit="true"] .welcome-extension {
+    display: block;
+    position: absolute;
+    inset: -36px;
+    background: center / cover no-repeat;
+    filter: blur(28px) brightness(var(--scene-brightness));
+    opacity: var(--scene-opacity);
+  }
+  .cinematic-home .welcome-slide-stage[data-auto-fit="true"] .welcome-slide-layer {
+    background-size: contain;
+    mask-image: linear-gradient(90deg, transparent 0%, black 16%, black 87%, transparent);
+    inset: 0 2% 0 auto;
+    width: min(66%, 178cqh);
+    background-position: center;
+  }
+}
+::view-transition-old(root), ::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+.app[data-theme-skin="aurora-prism"] {
+  --v2-sidebar-bg: linear-gradient(155deg,#e4fbffff,#dceaffed 56%,#ebe4ffed);
+  --v2-surface: linear-gradient(125deg,#f3fffeed,#e5f3ffde 52%,#f2eaffeb);
+  --v2-border: #80c6de88;
+  --v2-ink: #183653;
+  --v2-hero-overlay: linear-gradient(105deg,#e3fefff7,#d9eaffac 35%,transparent 69%);
+}
+.app[data-theme-skin="aurora-prism"] :is(.nav-active-pill,.primary-button) {
+  background: linear-gradient(112deg,#007c91,#4167cc 55%,#8150bf);
+  box-shadow: 0 5px 18px #4585cd42, inset 0 1px #ffffffaa;
+}
+.app[data-theme-skin="aurora-prism"] :is(.glass-panel,.note-card,.galgame-library-card,.welcome-panel) {
+  border-color: #a5ebe7 #bcb9ff #dabafa #95d9ff !important;
+  box-shadow: inset 0 1px 1px white,0 8px 24px #387ca421;
+}
+.app[data-theme-skin="starry-night"] .nav-active-pill {
+  background: linear-gradient(110deg,#503c80,#374f86);
+  box-shadow: inset 3px 0 #e7bcff,0 0 16px #ac90fc55;
+}
+.app[data-transitions="false"] .nav-item.active,
+.sidebar-footer .nav-item.active {
+  background: var(--primary-deep) !important;
+}
+.v2-ambient-canvas { opacity: .85; }
+.v2-ambient-toggles select { background: var(--v2-input-bg); color: inherit; border: 1px solid var(--v2-border); border-radius: 8px; padding: 5px; }
+@keyframes prism-flow {
+  from { background-position: 0% 50%; }
+  to { background-position: 100% 50%; }
+}
+@keyframes glass-open {
+  from { opacity: 0; scale: .97; }
+  to { opacity: 1; scale: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .app[data-theme-skin="aurora-prism"][data-ambient="on"]:not(.reduce-motion) .sidebar::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: -1;
+    background: linear-gradient(125deg,transparent 20%,#4ee4db38,#77b9ff44,#bf87ff38,transparent 75%);
+    background-size: 200% 100%;
+    animation: prism-flow 10s ease-in-out infinite alternate;
+  }
+  .app[data-glow="true"] .galgame-poster-media::after,
+  .app[data-glow="true"] .note-card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    opacity: 0;
+    transition: opacity .22s;
+    background: radial-gradient(circle at var(--mouse-x) var(--mouse-y), #ffffff56, transparent 46%);
+  }
+  .app[data-glow="true"] .galgame-poster-media::after {
+    background: linear-gradient(115deg,transparent 32%,#91ffea77,#fff9,#f4acff88,transparent 68%) var(--galgame-glow-x,50%) center / 240% 100%;
+    mix-blend-mode: screen;
+  }
+  .app[data-glow="true"] :is(.galgame-library-card:hover .galgame-poster-media,.note-card:hover,.v2-tilt-card:hover)::after { opacity: 1; }
+  .app[data-transitions="true"] .page > :first-child:not(.music-page) { animation: v2-fade-only .24s ease both !important; }
+  body:has(.app[data-transitions="true"]) .confirm-backdrop > section,
+  .app[data-transitions="true"] :is(.note-card,.galgame-library-card) { animation: glass-open .22s ease-out; }
+}
+.app[data-glow="false"] .v2-tilt-card::after { opacity: 0; }
+
+/* 编辑区的底色、文字和原生日期控件使用同一套明暗模式 */
+:root[data-theme-skin] {
+  --field-bg: #fffafd;
+  --field-ink: #392d40;
+  --field-hint: #746278;
+  --field-scheme: light;
+}
+:root[data-theme-skin="aurora-prism"] {
+  --field-bg: #f5fbff;
+  --field-ink: #183653;
+  --field-hint: #52667c;
+}
+:root[data-theme-skin="starry-night"] {
+  --field-bg: #211d32;
+  --field-ink: #faf7ff;
+  --field-hint: #bfb5d6;
+  --field-scheme: dark;
+}
+:is(.galgame-form, .character-edit-fields, .galgame-review-editor,
+    .daily-task-adder, .template-fields, .template-editor-split,
+    .organization-dialog, .profile-dialog, .bookmark-drawer, .assistant-dialogue-grid)
+:is(input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"],[type="file"]), textarea, .anime-select-trigger) {
+  color-scheme: var(--field-scheme);
+  background: var(--field-bg) !important;
+  color: var(--field-ink) !important;
+  caret-color: var(--field-ink);
+  border-color: color-mix(in srgb,var(--field-ink) 25%,transparent);
+}
+:is(.galgame-form, .character-edit-fields, .galgame-review-editor,
+    .daily-task-adder, .template-fields, .template-editor-split,
+    .organization-dialog, .profile-dialog, .bookmark-drawer, .assistant-dialogue-grid)
+:is(input, textarea)::placeholder {
+  color: var(--field-hint);
+  opacity: 1;
+}
+.galgame-hero .galgame-form {
+  padding: 18px;
+  border-radius: 16px;
+  background: var(--v2-surface-strong);
+  backdrop-filter: blur(14px);
+}
+.galgame-hero .galgame-form label > span {
+  color: var(--field-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+.galgame-hero .galgame-form input { font-size: 13px; }
+.galgame-hero .galgame-form input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb,var(--primary) 22%,transparent);
+}
+.galgame-form .galgame-background-button {
+  color: var(--field-ink);
+  background: var(--field-bg);
+  border: 1px solid var(--v2-border);
 }

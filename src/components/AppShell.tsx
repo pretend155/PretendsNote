@@ -177,8 +177,8 @@ function TitleBar() {
                       key={skin.id}
                       type="button"
                       className={themeSkin === skin.id ? "active" : ""}
-                      onClick={() => {
-                        setThemeSkin(skin.id);
+                      onClick={event => {
+                        setThemeSkin(skin.id, event);
                         setSkinMenuOpen(false);
                       }}
                     >
@@ -401,7 +401,9 @@ export function AppShell() {
       className={`app ${collapsed ? "sidebar-collapsed" : ""} ${reduceMotion ? "reduce-motion" : ""} ${mascotDockedLeft ? "mascot-docked-left" : ""} density-${appearance.density}`}
       data-theme-skin={themeSkin}
       data-ambient={ambientEffects.enabled ? "on" : "off"}
-      style={themeVariables(appearance.accentColor)}
+      data-glow={ambientEffects.enabled && ambientEffects.glow && !reduceMotion}
+      data-transitions={ambientEffects.enabled && ambientEffects.transitions && !reduceMotion}
+      style={themeVariables(themeSkin === "aurora-prism" && appearance.accentColor.toUpperCase() === "#D8759A" ? "#347FCA" : appearance.accentColor)}
     >
       <AmbientBackdrop />
       <TitleBar />
@@ -449,7 +451,7 @@ export function AppShell() {
             >
               {({ isActive }) => (
                 <>
-                  {isActive && !reduceMotion && (
+                  {isActive && ambientEffects.enabled && ambientEffects.transitions && !reduceMotion && (
                     <motion.span
                       layoutId="v2-sidebar-active-pill"
                       className="nav-active-pill"
@@ -476,7 +478,7 @@ export function AppShell() {
             >
               {({ isActive }) => (
                 <>
-                  {isActive && !reduceMotion && (
+                  {isActive && ambientEffects.enabled && ambientEffects.transitions && !reduceMotion && (
                     <motion.span
                       layoutId="v2-sidebar-active-pill"
                       className="nav-active-pill"

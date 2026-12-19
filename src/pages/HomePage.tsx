@@ -110,7 +110,8 @@ export function HomePage() {
         <div className="preview-banner">浏览器视觉预览 · 数据不会保存</div>
       )}
       <section className={`welcome-panel ${activeFavorite ? "has-favorite-slide" : ""}`} style={sceneVariables("", appearance.scenes.welcome)} onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onFocus={() => setPaused(true)} onBlur={() => setPaused(false)} onKeyDown={event => { if (event.key === "ArrowLeft") showSlide(slide - 1); if (event.key === "ArrowRight") showSlide(slide + 1) }}>
-        <div className="welcome-slide-stage" aria-hidden="true">
+        <div className="welcome-slide-stage" data-auto-fit={appearance.scenes.welcome.fit === "cover" && (appearance.scenes.welcome.zoom ?? 1) === 1 && (appearance.scenes.welcome.focusX ?? 50) === 50 && (appearance.scenes.welcome.focusY ?? 50) === 50} aria-hidden="true">
+          {activeSlide && <div className="welcome-extension" style={{ backgroundImage: 'url(' + activeSlide + ')' }} />}
           {outgoingSlide && <div className="welcome-slide-layer outgoing" style={{ backgroundImage: `url(${outgoingSlide})` }} />}
           <div key={activeSlide} className={`welcome-slide-layer ${outgoingSlide ? "incoming" : "current"}`} style={{ backgroundImage: `url(${activeSlide})` }} />
           <div className="welcome-scene-mask" />
