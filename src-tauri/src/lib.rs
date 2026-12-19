@@ -1533,7 +1533,10 @@ fn normalize_tags(tags: Vec<String>) -> Vec<String> {
 }
 
 fn first_local_image(library: &Path, relative_note_path: &str, content: &str) -> Option<String> {
-    let expression = Regex::new(r#"!\[[^\]]*\]\((?:<)?(assets/[^\s)>]+)"#).ok()?;
+    static IMAGE_PATTERN: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let expression = IMAGE_PATTERN.get_or_init(|| {
+        Regex::new(r#"!\[[^\]]*\]\((?:<)?(assets/[^\s)>]+)"#).expect("valid Markdown image pattern")
+    });
     let image = expression.captures(content)?.get(1)?.as_str();
     let note_directory = Path::new(relative_note_path).parent()?;
     let absolute = library.join(note_directory).join(image);
@@ -1545,7 +1548,7 @@ fn first_local_image(library: &Path, relative_note_path: &str, content: &str) ->
     })
 }
 
-fn hydrate_cover(library: &Path, note: &mut NoteSummary, content: &str) {
+fn hydrate_cover(library: &Path, note: &mut NoteSummary, content: Option<&str>) {
     if let Some(relative) = &note.manual_cover_relative_path {
         let directory = Path::new(&note.relative_path)
             .parent()
@@ -1561,6 +1564,17 @@ fn hydrate_cover(library: &Path, note: &mut NoteSummary, content: &str) {
             return;
         }
     }
+    let loaded;
+    let content = match content {
+        Some(content) => content,
+        None => {
+            let Ok(body) = fs::read_to_string(library.join(&note.relative_path)) else {
+                return;
+            };
+            loaded = body;
+            &loaded
+        }
+    };
     note.cover_path = first_local_image(library, &note.relative_path, content);
     if note.cover_path.is_some() {
         note.cover_focus_x = 50.0;
@@ -2495,9 +2509,7 @@ fn list_notes_at(library: &Path) -> Result<Vec<NoteSummary>, String> {
     let rows = statement.query_map([], row_to_summary).map_err(message)?;
     let mut notes = rows.collect::<Result<Vec<_>, _>>().map_err(message)?;
     for note in &mut notes {
-        if let Ok(content) = fs::read_to_string(library.join(&note.relative_path)) {
-            hydrate_cover(library, note, &content);
-        }
+        hydrate_cover(library, note, None);
     }
     Ok(notes)
 }
@@ -2581,7 +2593,7 @@ fn get_note_at(library: &Path, id: &str) -> Result<NoteDocument, String> {
         )
         .map_err(message)?;
     let content = fs::read_to_string(library.join(&summary.relative_path)).map_err(message)?;
-    hydrate_cover(library, &mut summary, &content);
+    hydrate_cover(library, &mut summary, Some(&content));
     let asset_base_path = library
         .join(
             Path::new(&summary.relative_path)

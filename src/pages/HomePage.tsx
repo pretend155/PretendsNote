@@ -109,7 +109,9 @@ export function HomePage() {
   useEffect(() => { if (!favorites.length) setSlide(0); else setSlide(current => current % favorites.length) }, [favorites.length]);
   useEffect(() => {
     if (reduceMotion || paused || favorites.length < 2) return;
-    const timer = window.setInterval(() => showSlide(slide + 1), 7000);
+    const timer = window.setInterval(() => {
+      if (!document.hidden && document.hasFocus()) showSlide(slide + 1);
+    }, 7000);
     return () => window.clearInterval(timer);
   }, [activeSlide, favorites.length, paused, reduceMotion, slide]);
   useEffect(() => () => {

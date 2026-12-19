@@ -25,8 +25,8 @@ export function cropImageStyle(value: CropValues) {
   }
 }
 
-export function CroppedImage({ src, alt, value }: { src: string; alt: string; value: CropValues }) {
-  return <img className="cropped-image-foreground" data-image-fit={value.zoom < 0 ? "contain" : undefined} src={src} alt={alt} draggable={false} style={cropImageStyle(value)} />
+export function CroppedImage({ src, alt, value, loading }: { loading?: "lazy" | "eager"; src: string; alt: string; value: CropValues }) {
+  return <img loading={loading} decoding="async" className="cropped-image-foreground" data-image-fit={value.zoom < 0 ? "contain" : undefined} src={src} alt={alt} draggable={false} style={cropImageStyle(value)} />
 }
 
 function LegacyCropDialog({ image, title, description, aspectRatio, value, onCancel, onConfirm }: Props) {

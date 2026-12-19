@@ -91,6 +91,8 @@ export function NoteCard({
         {note.coverPath && (
           <img
             src={cover}
+            loading="lazy"
+            decoding="async"
             alt=""
             style={{
               objectPosition: `${note.coverFocusX}% ${note.coverFocusY}%`,

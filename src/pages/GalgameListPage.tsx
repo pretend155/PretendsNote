@@ -47,6 +47,7 @@ function GalgameArchiveCard({ game, index, onOpen }: { game: GalgameSummary; ind
         <span className="galgame-poster-media">
           {game.coverPath ? (
             <CroppedImage
+              loading="lazy"
               src={convertFileSrc(game.coverPath)}
               value={{ focusX: game.coverFocusX, focusY: game.coverFocusY, zoom: game.coverZoom }}
               alt={`${game.name}封面`}

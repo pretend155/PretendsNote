@@ -327,7 +327,7 @@ export function ScreenshotPanel({ galgameId, screenshots, onChange, editing, sta
       {screenshots.map((screenshot, index) => (
         <div className="screenshot-item" key={screenshot.clientId}>
           <button onClick={() => { if (!editing) { resetTransform(); setLightbox(index) } }} aria-label={editing ? `截图 ${index + 1}` : `查看截图 ${index + 1}`}>
-            <img src={resolveScreenshotSrc(screenshot)} alt={`游戏截图 ${index + 1}`} />
+            <img loading="lazy" decoding="async" src={resolveScreenshotSrc(screenshot)} alt={`游戏截图 ${index + 1}`} />
           </button>
           {!editing && screenshot.id && (
             <button
