@@ -1825,7 +1825,7 @@
     filter: blur(28px) brightness(var(--scene-brightness));
     opacity: var(--scene-opacity);
   }
-  .cinematic-home .welcome-slide-stage[data-auto-fit="true"] .welcome-slide-layer {
+  .cinematic-home .welcome-slide-stage[data-auto-fit="true"] .welcome-slide-layer[data-cropped="false"] {
     background-size: contain;
     mask-image: linear-gradient(90deg, transparent 0%, black 16%, black 87%, transparent);
     inset: 0 2% 0 auto;

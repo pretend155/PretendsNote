@@ -15,6 +15,7 @@ import {
   Home,
   GripHorizontal,
   PanelsTopLeft,
+  Maximize, Minimize,
   Leaf,
   Snowflake,
   Waves,
@@ -99,7 +100,7 @@ function SkinIcon({ skin }: { skin: ThemeSkinId }) {
   return <Sun size={14} />;
 }
 
-function TitleBar() {
+function TitleBar({ toggleFull }: { toggleFull: () => void }) {
   const location = useLocation();
   const { themeSkin, setThemeSkin, ambientEffects, setAmbientEffects, shortcuts } = usePreferences();
   const [skinMenuOpen, setSkinMenuOpen] = useState(false);
@@ -132,6 +133,7 @@ function TitleBar() {
       </div>
       <div className="titlebar-right">
         <div className="titlebar-tools" aria-label="快捷视觉与搜索工具">
+          <button className="titlebar-tool-btn icon-only" onClick={toggleFull} title="沉浸全屏 F11" aria-label="沉浸全屏"><Maximize size={14} /></button>
           {location.pathname === "/" && (
             <button type="button" className="titlebar-tool-btn" aria-label="首页布局"
               onClick={() => window.dispatchEvent(new Event("pretend:edit-home-layout"))}>
@@ -348,6 +350,42 @@ export function AppShell() {
     !assistantSettings.collapsed &&
     assistantSettings.side === "left" &&
     assistantSettings.placement !== "free";
+  const [immersive, setImmersive] = useState(false);
+  const changing = useRef(false);
+  async function toggleFull() {
+    if (changing.current) return;
+    changing.current = true;
+    try {
+      if ("__TAURI_INTERNALS__" in window) {
+        await getCurrentWindow().setFullscreen(!immersive);
+        setImmersive(!immersive);
+      } else if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch (error) {
+      window.alert("无法切换全屏：" + String(error));
+    } finally {
+      changing.current = false;
+    }
+  }
+  useEffect(() => {
+    function key(event: KeyboardEvent) {
+      if (event.repeat || event.defaultPrevented) return;
+      if (event.key === "F11" || (immersive && event.key === "Escape" && !document.querySelector('[role="dialog"],dialog[open],[role="alertdialog"]'))) {
+        event.preventDefault();
+        void toggleFull();
+      }
+    }
+    const sync = () => setImmersive(Boolean(document.fullscreenElement));
+    window.addEventListener("keydown", key);
+    document.addEventListener("fullscreenchange", sync);
+    return () => {
+      window.removeEventListener("keydown", key);
+      document.removeEventListener("fullscreenchange", sync);
+    };
+  }, [immersive]);
   useVisualFeedback(ambientEffects, reduceMotion);
   const routeLocation = useLocation();
   const navigate = useNavigate();
@@ -414,6 +452,7 @@ export function AppShell() {
   return (
     <div
       className={`app ${collapsed ? "sidebar-collapsed" : ""} ${reduceMotion ? "reduce-motion" : ""} ${mascotDockedLeft ? "mascot-docked-left" : ""} density-${appearance.density}`}
+      data-immersive={immersive}
       data-theme-skin={themeSkin}
       data-ambient={ambientEffects.enabled ? "on" : "off"}
       data-glow={ambientEffects.enabled && ambientEffects.glow && !reduceMotion}
@@ -421,7 +460,8 @@ export function AppShell() {
       style={themeVariables(skinAccent(themeSkin, appearance.accentColor))}
     >
       <AmbientBackdrop />
-      <TitleBar />
+      <TitleBar toggleFull={toggleFull} />
+      {immersive && <button className="exit-immersive" onClick={toggleFull} title="退出全屏 F11" aria-label="退出全屏"><Minimize size={16} /></button>}
       <aside
         className="sidebar"
         onPointerDownCapture={releaseTextInteraction}

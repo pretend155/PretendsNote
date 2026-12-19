@@ -21,7 +21,7 @@ export type HomeLayout = {
   noteCount: number;
 };
 
-const storageKey = "pretends-note-home-layout-v1";
+export const storageKey = "pretends-note-home-layout-v1";
 const allWidgets = Object.keys(widgets) as Widget[];
 const presets: Record<string, HomeLayout> = {
   综合: {
@@ -66,9 +66,10 @@ type Props = {
   layout: HomeLayout;
   onSave: (layout: HomeLayout) => void;
   onClose: () => void;
+  onLive: (draft: HomeLayout) => void;
 };
 
-export function HomeLayoutDialog({ layout, onSave, onClose }: Props) {
+export function HomeLayoutDialog({ layout, onSave, onClose, onLive }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState(layout);
   const [selected, setSelected] = useState(layout.order[0]);
@@ -196,6 +197,7 @@ export function HomeLayoutDialog({ layout, onSave, onClose }: Props) {
       {error && <p role="alert">{error}</p>}
       <footer>
         <button onClick={() => choosePreset(presets.综合)}><RotateCcw size={14} />恢复默认</button>
+        <button onClick={() => onLive(draft)}>在首页调整</button>
         <button onClick={onClose}>取消</button>
         <button className="primary-button" onClick={save}><Check size={15} />保存布局</button>
       </footer>

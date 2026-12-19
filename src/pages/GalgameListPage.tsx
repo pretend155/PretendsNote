@@ -1,3 +1,4 @@
+import { motion } from 'motion/react'
 import { useMemo, useState, type CSSProperties, type PointerEvent } from 'react'
 import { ArrowUpRight, Building2, CalendarCheck2, Clock3, Gamepad2, Plus, Search, Star } from 'lucide-react'
 import { convertFileSrc } from '@tauri-apps/api/core'
@@ -17,6 +18,7 @@ function valueText(value: number | null, suffix: string) {
 }
 
 function GalgameArchiveCard({ game, index, onOpen }: { game: GalgameSummary; index: number; onOpen: () => void }) {
+  const { ambientEffects, reduceMotion } = usePreferences()
   function trackPointer(event: PointerEvent<HTMLButtonElement>) {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const rect = event.currentTarget.getBoundingClientRect()
@@ -36,7 +38,10 @@ function GalgameArchiveCard({ game, index, onOpen }: { game: GalgameSummary; ind
   }
 
   return (
-    <button
+    <motion.button
+      layout={ambientEffects.enabled && ambientEffects.transitions && !reduceMotion ? "position" : false}
+      transition={{ layout: { duration: .25 } }}
+      data-game-id={game.id}
       className="galgame-library-card"
       style={{ '--card-order': index } as CSSProperties}
       onClick={onOpen}
@@ -71,7 +76,7 @@ function GalgameArchiveCard({ game, index, onOpen }: { game: GalgameSummary; ind
         </div>
         <span className="galgame-open-cue">进入档案 <ArrowUpRight size={14} /></span>
       </div>
-    </button>
+    </motion.button>
   )
 }
 

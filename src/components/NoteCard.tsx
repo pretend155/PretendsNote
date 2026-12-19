@@ -1,3 +1,5 @@
+import { motion } from "motion/react";
+import { usePreferences } from "../preferences";
 import { Heart, MoreHorizontal, Pin, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useState, type MouseEvent } from "react";
@@ -46,6 +48,7 @@ export function NoteCard({
 }) {
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
+  const { ambientEffects, reduceMotion } = usePreferences();
   const cover = note.coverPath
     ? convertFileSrc(note.coverPath)
     : covers[index % covers.length];
@@ -69,7 +72,10 @@ export function NoteCard({
   }
 
   return (
-    <article
+    <motion.article
+      layout={ambientEffects.enabled && ambientEffects.transitions && !reduceMotion ? "position" : false}
+      transition={{ layout: { duration: .25 } }}
+      data-note-id={note.id}
       className={`note-card glow-card ${mode}`}
       style={{ "--delay": `${index * 38}ms` } as React.CSSProperties}
       onMouseMove={trackGlow}
@@ -182,6 +188,6 @@ export function NoteCard({
         </div>
         <time>{time}</time>
       </div>
-    </article>
+    </motion.article>
   );
 }

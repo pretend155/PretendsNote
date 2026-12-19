@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Pretend’s Note",
-  "version": "3.2.0",
+  "version": "3.2.1",
   "identifier": "note.pretends.desktop",
   "build": {
     "frontendDist": "../dist",

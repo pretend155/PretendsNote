@@ -37,6 +37,8 @@ type Preferences = {
   assistantSettings: AssistantSettings
   assistantSettingsLoaded: boolean
   musicEffects: MusicEffectsSettings
+  autoTheme: boolean
+  setAutoTheme: (enabled: boolean) => void
   themeSkin: ThemeSkinId
   ambientEffects: AmbientEffectsSettings
   saveBackground: (kind: BackgroundKind, sourcePath: string | null) => Promise<void>
@@ -91,7 +93,26 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [assistantSettings, setAssistantSettings] = useState<AssistantSettings>(DEFAULT_ASSISTANT_SETTINGS)
   const [assistantSettingsLoaded, setAssistantSettingsLoaded] = useState(false)
   const [musicEffects, setMusicEffectsState] = useState(loadMusicEffects)
-  const [themeSkin, setThemeSkinState] = useState<ThemeSkinId>(() => loadThemeSkin())
+  const [manualSkin, setThemeSkinState] = useState<ThemeSkinId>(() => loadThemeSkin())
+  const [autoTheme, setAuto] = useState(() => localStorage.getItem('pretends-auto-theme') === 'true')
+  const [hour, setHour] = useState(() => new Date().getHours())
+  useEffect(() => {
+    if (!autoTheme) return
+    const update = () => setHour(new Date().getHours())
+    update()
+    const timer = window.setInterval(update, 60000)
+    window.addEventListener('focus', update)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', update)
+    }
+  }, [autoTheme])
+  const daySkin = manualSkin === 'starry-night' ? 'sakura-glass' : manualSkin
+  const themeSkin = autoTheme ? (hour >= 19 || hour < 7 ? 'starry-night' : daySkin) : manualSkin
+  function setAutoTheme(enabled: boolean) {
+    localStorage.setItem('pretends-auto-theme', String(enabled))
+    setAuto(enabled)
+  }
   const [ambientEffects, setAmbientEffectsState] = useState<AmbientEffectsSettings>(() => loadAmbientEffects())
 
   useEffect(() => {
@@ -227,7 +248,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     assistantSettings,
     assistantSettingsLoaded,
     musicEffects,
-    themeSkin,
+    autoTheme, setAutoTheme, themeSkin,
     ambientEffects,
     saveBackground,
     setPreviewBackground,
@@ -252,7 +273,10 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       localStorage.setItem('pretends-note-reduce-motion', String(value))
     },
     setThemeSkin(value, point) {
-      const apply = () => setThemeSkinState(saveThemeSkin(value))
+      const apply = () => {
+        if (autoTheme) setAutoTheme(false)
+        setThemeSkinState(saveThemeSkin(value))
+      }
       if (!point || !document.startViewTransition || !ambientEffects.enabled || !ambientEffects.ripple ||
           reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches || value === themeSkin) {
         apply()
@@ -271,7 +295,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     setAmbientEffects(value) {
       setAmbientEffectsState(saveAmbientEffects(value))
     },
-  }), [ambientEffects, appearance, assistantSettings, assistantSettingsLoaded, avatar, background, bookmarksBackground, bookshelfBackground, checkInBackground, galgameBackground, knowledgeMapBackground, musicBackground, musicEffects, nickname, previewAssistantSettings, readerSettings, reduceMotion, refreshAppearance, refreshAssistantSettings, refreshBackgrounds, refreshProfile, refreshReaderSettings, saveAppearance, saveAssistantSettings, saveBackground, saveProfile, saveReaderSettings, saveShortcuts, setPreviewBackground, shortcuts, themeSkin])
+  }), [autoTheme, manualSkin, ambientEffects, appearance, assistantSettings, assistantSettingsLoaded, avatar, background, bookmarksBackground, bookshelfBackground, checkInBackground, galgameBackground, knowledgeMapBackground, musicBackground, musicEffects, nickname, previewAssistantSettings, readerSettings, reduceMotion, refreshAppearance, refreshAssistantSettings, refreshBackgrounds, refreshProfile, refreshReaderSettings, saveAppearance, saveAssistantSettings, saveBackground, saveProfile, saveReaderSettings, saveShortcuts, setPreviewBackground, shortcuts, themeSkin])
 
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>
 }

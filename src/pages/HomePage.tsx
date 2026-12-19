@@ -1,7 +1,7 @@
-import { HomeLayoutDialog, loadHomeLayout, widgetWidth } from "../components/HomeLayoutDialog";
+import { HomeLayoutDialog, loadHomeLayout, storageKey, widgetWidth } from "../components/HomeLayoutDialog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowRight,
+  ArrowRight, Crop, GripVertical,
   Bookmark,
   CalendarCheck,
   Disc3,
@@ -25,28 +25,53 @@ import { usePreferences } from "../preferences";
 import { useLibrary } from "../library";
 import { useMusicPlayer } from "../musicPlayer";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { CroppedImage } from "../components/ImageCropDialog";
+import { CroppedImage, ImageCropDialog, type CropValues } from "../components/ImageCropDialog";
 import { addLocalDays, checkInStats, localDateKey } from "../checkin";
 import { NewNoteMenu } from "../components/NewNoteMenu";
 import { sceneVariables } from "../appearance";
 import type { FavoriteGalgameScreenshot } from "../types";
+
+function slideStyle(image: string, crop?: CropValues) {
+  const backgroundImage = 'url("' + image + '")';
+  if (!crop) return { backgroundImage };
+  const position = crop.focusX + '% ' + crop.focusY + '%';
+  return {
+    backgroundImage, backgroundSize: 'cover', backgroundPosition: position,
+    transformOrigin: position, transform: 'scale(' + crop.zoom + ')',
+  };
+}
 
 export function HomePage() {
   const navigate = useNavigate();
   const { background, nickname, appearance, reduceMotion } = usePreferences();
   const { notes, galgames, dailyTasks, refreshDailyTasks, checkIns, desktop, toggleCheckIn, listFavoriteGalgameScreenshots } = useLibrary();
   const { current: currentTrack, playing: musicPlaying, togglePlay: toggleMusicPlay, adjacent: adjacentMusic } = useMusicPlayer();
-  const [layout, setLayout] = useState(loadHomeLayout);
+  const [savedLayout, setLayout] = useState(loadHomeLayout);
+  const [live, setLive] = useState<typeof savedLayout | null>(null);
+  const layout = live ?? savedLayout;
+  const [dropIndex, setDropIndex] = useState(-1);
+  const [cropRatio, setCropRatio] = useState(0);
+  const [crops, setCrops] = useState<Record<string, CropValues>>(() => {
+    try { return JSON.parse(localStorage.getItem("pretends-welcome-crops") || "{}") ?? {}; }
+    catch { return {}; }
+  });
+  function saveLive() {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(layout));
+      setLayout(layout);
+      setLive(null);
+    } catch { window.alert("布局保存失败，请检查存储空间。"); }
+  }
   const [editingLayout, setEditingLayout] = useState(false);
   const showWelcome = layout.order.includes("welcome");
   useEffect(() => {
-    const openLayout = () => setEditingLayout(true);
+    const openLayout = () => { if (!live) setEditingLayout(true); };
     window.addEventListener("pretend:edit-home-layout", openLayout);
     return () => window.removeEventListener("pretend:edit-home-layout", openLayout);
-  }, []);
+  }, [live]);
   const [favorites, setFavorites] = useState<FavoriteGalgameScreenshot[]>([]);
   const [slide, setSlide] = useState(0);
-  const [outgoingSlide, setOutgoingSlide] = useState<string | null>(null);
+  const [outgoingSlide, setOutgoingSlide] = useState<{ image: string; crop?: CropValues } | null>(null);
   const [paused, setPaused] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const transitionTimer = useRef<number | null>(null);
@@ -82,6 +107,18 @@ export function HomePage() {
   const monthProgress = Math.min(100, Math.round((stats.monthCount / monthDaysTotal) * 100));
   const activeFavorite = favorites[slide];
   const activeSlide = activeFavorite ? convertFileSrc(activeFavorite.path) : background;
+  const cropKey = activeFavorite ? activeFavorite.galgameId + "/" + activeFavorite.id : activeSlide;
+  const crop = crops[cropKey];
+  function saveCrop(value?: CropValues) {
+    const updated = { ...crops };
+    if (value) updated[cropKey] = value;
+    else delete updated[cropKey];
+    try {
+      localStorage.setItem("pretends-welcome-crops", JSON.stringify(updated));
+      setCrops(updated);
+      setCropRatio(0);
+    } catch { window.alert("裁切保存失败，请检查存储空间。"); }
+  }
   const [brightSlide, setBrightSlide] = useState(false);
   useEffect(() => {
     setBrightSlide(false);
@@ -105,12 +142,12 @@ export function HomePage() {
     return () => { image.onload = null; };
   }, [activeSlide, showWelcome]);
   function showSlide(next: number) {
-    if (!favorites.length) return;
+    if (cropRatio || !favorites.length) return;
     const normalized = (next + favorites.length) % favorites.length;
     if (normalized === slide) return;
     if (transitionTimer.current !== null) window.clearTimeout(transitionTimer.current);
     if (!reduceMotion) {
-      setOutgoingSlide(activeSlide);
+      setOutgoingSlide({ image: activeSlide, crop });
       transitionTimer.current = window.setTimeout(() => {
         setOutgoingSlide(null);
         transitionTimer.current = null;
@@ -123,12 +160,12 @@ export function HomePage() {
   useEffect(() => { void listFavoriteGalgameScreenshots().then(setFavorites) }, [listFavoriteGalgameScreenshots]);
   useEffect(() => { if (!favorites.length) setSlide(0); else setSlide(current => current % favorites.length) }, [favorites.length]);
   useEffect(() => {
-    if (!showWelcome || editingLayout || reduceMotion || paused || favorites.length < 2) return;
+    if (cropRatio || live || !showWelcome || editingLayout || reduceMotion || paused || favorites.length < 2) return;
     const timer = window.setInterval(() => {
       if (!document.hidden && document.hasFocus()) showSlide(slide + 1);
     }, 7000);
     return () => window.clearInterval(timer);
-  }, [activeSlide, showWelcome, editingLayout, favorites.length, paused, reduceMotion, slide]);
+  }, [cropRatio, live, activeSlide, showWelcome, editingLayout, favorites.length, paused, reduceMotion, slide]);
   useEffect(() => () => {
     if (transitionTimer.current !== null) window.clearTimeout(transitionTimer.current);
   }, []);
@@ -145,8 +182,8 @@ export function HomePage() {
       <section className={`welcome-panel ${activeFavorite ? "has-favorite-slide" : ""}`} style={sceneVariables("", appearance.scenes.welcome)} onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onFocus={() => setPaused(true)} onBlur={() => setPaused(false)} onKeyDown={event => { if (event.key === "ArrowLeft") showSlide(slide - 1); if (event.key === "ArrowRight") showSlide(slide + 1) }}>
         <div className="welcome-slide-stage" data-bright={brightSlide} data-auto-fit={appearance.scenes.welcome.fit === "cover" && (appearance.scenes.welcome.zoom ?? 1) === 1 && (appearance.scenes.welcome.focusX ?? 50) === 50 && (appearance.scenes.welcome.focusY ?? 50) === 50} aria-hidden="true">
           {activeSlide && <div className="welcome-extension" style={{ backgroundImage: 'url(' + activeSlide + ')' }} />}
-          {outgoingSlide && <div className="welcome-slide-layer outgoing" style={{ backgroundImage: `url(${outgoingSlide})` }} />}
-          <div key={activeSlide} className={`welcome-slide-layer ${outgoingSlide ? "incoming" : "current"}`} style={{ backgroundImage: `url(${activeSlide})` }} />
+          {outgoingSlide && <div className="welcome-slide-layer outgoing" data-cropped={!!outgoingSlide.crop} style={slideStyle(outgoingSlide.image, outgoingSlide.crop)} />}
+          <div key={activeSlide} className={`welcome-slide-layer ${outgoingSlide ? "incoming" : "current"}`} data-cropped={!!crop} style={slideStyle(activeSlide, crop)} />
           <div className="welcome-scene-mask" />
           <div className="welcome-readability-gradient" />
         </div>
@@ -175,6 +212,13 @@ export function HomePage() {
             </button>
           </div>
         </div>
+        {activeSlide && !live && <div className="slide-tools">
+          <button onClick={event => {
+            const panel = event.currentTarget.closest("section")!;
+            setCropRatio(panel.clientWidth / panel.clientHeight);
+          }}><Crop size={14} />调整此图</button>
+          {crop && <button onClick={() => saveCrop()}>恢复自动</button>}
+        </div>}
         <div className="welcome-air" aria-hidden="true" />
         {favorites.length > 1 && (
           <>
@@ -367,7 +411,7 @@ export function HomePage() {
             transition={{ duration: 0.32, ease: "easeOut" }}
           >
             {activeNotes.slice(0, layout.noteCount).map((note, index) => (
-              <NoteCard key={note.id} note={note} index={index} />
+              <NoteCard returnTo="/" key={note.id} note={note} index={index} />
             ))}
           </motion.div>
         ) : (
@@ -398,15 +442,53 @@ export function HomePage() {
       {!desktop && (
         <div className="preview-banner">浏览器视觉预览 · 数据不会保存</div>
       )}
+      {cropRatio > 0 && <ImageCropDialog image={activeSlide} title="调整欢迎图"
+        description="拖动画面调整位置，缩放仅应用于这张图。" aspectRatio={String(cropRatio)}
+        value={crop ?? { focusX: 50, focusY: 50, zoom: 1 }}
+        onCancel={() => setCropRatio(0)} onConfirm={saveCrop} />}
+      {live && <div className="live-toolbar">
+        <strong>调整首页</strong>拖动手柄排序，滑动调整大小
+        <button className="secondary-button" onClick={() => setLive(null)}>取消</button>
+        <button className="primary-button" onClick={saveLive}>保存布局</button>
+      </div>}
       <div className="home-blocks" data-compact={layout.height < 380}>
-        {layout.order.map(id => (
-          <div className="home-block" key={id} data-width={widgetWidth(layout, id)}
+        {layout.order.map((id, index) => (
+          <div className="home-block" data-index={index} data-drop={dropIndex === index} key={id} data-width={widgetWidth(layout, id)}
             style={id === "welcome" ? { minHeight: layout.height } : undefined}>
-            {widgets[id]}
+            {live && <div className="live-tools">
+              <button aria-label="拖动排序" onPointerDown={event => event.currentTarget.setPointerCapture(event.pointerId)}
+                onPointerMove={event => {
+                  if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                  const page = event.currentTarget.closest(".page");
+                  if (page && event.clientY < 120) page.scrollTop -= 16;
+                  if (page && event.clientY > innerHeight - 60) page.scrollTop += 16;
+                  const slot = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>(".home-block");
+                  setDropIndex(Number(slot?.dataset.index ?? -1));
+                }}
+                onPointerUp={() => {
+                  if (dropIndex >= 0) {
+                    const order = [...layout.order];
+                    order.splice(index, 1);
+                    order.splice(dropIndex, 0, id);
+                    setLive({ ...layout, order });
+                  }
+                  setDropIndex(-1);
+                }} onLostPointerCapture={() => setDropIndex(-1)}><GripVertical size={18} /></button>
+              {id === "welcome" ? <label>高度 {layout.height}
+                <input type="range" min="280" max="600" step="20" value={layout.height}
+                  onChange={e => setLive({ ...live, height: e.target.valueAsNumber })} /></label>
+                : id === "recent" ? <label>显示 {layout.noteCount} 篇
+                  <input type="range" min="3" max="9" step="3" value={layout.noteCount}
+                    onChange={e => setLive({ ...live, noteCount: e.target.valueAsNumber })} /></label>
+                : <label>宽度 {widgetWidth(layout, id)} 列
+                  <input type="range" min="1" max="3" value={widgetWidth(layout, id)}
+                    onChange={e => setLive({ ...live, sizes: { ...live.sizes, [id]: e.target.valueAsNumber } })} /></label>}
+            </div>}
+            <div className="home-content" inert={!!live}>{widgets[id]}</div>
           </div>
         ))}
       </div>
-      {editingLayout && <HomeLayoutDialog layout={layout} onSave={setLayout} onClose={() => setEditingLayout(false)} />}
+      {editingLayout && <HomeLayoutDialog onLive={draft => { setEditingLayout(false); setLive(draft); }} layout={layout} onSave={setLayout} onClose={() => setEditingLayout(false)} />}
     </div>
   );
 }

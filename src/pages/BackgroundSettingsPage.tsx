@@ -82,7 +82,7 @@ export function BackgroundSettingsPage() {
     knowledgeMapBackground,
     appearance,
     themeSkin,
-    setThemeSkin,
+    setThemeSkin, autoTheme, setAutoTheme,
     ambientEffects,
     setAmbientEffects,
     saveAppearance,
@@ -335,6 +335,10 @@ export function BackgroundSettingsPage() {
             </button>
           ))}
         </div>
+        <label className="day-switch">
+          <input type="checkbox" checked={autoTheme} onChange={event => setAutoTheme(event.target.checked)} />
+          自动昼夜切换 · 07:00 使用所选浅色主题，19:00 切换深夜星穹。手动换肤会关闭自动切换。
+        </label>
         <h3>视觉特效</h3>
         <div className="v2-ambient-toggles">
           <label>特效品质

@@ -24,14 +24,22 @@ export function useVisualFeedback(effects: AmbientEffectsSettings, reduced: bool
       }
       if (!effects.transitions || event.target.closest('.note-card-menu')) return
       const card = event.target.closest('.galgame-library-card, .note-card')
-      if (!card) return
-      const game = card.matches('.galgame-library-card')
-      const source = card.querySelector(game ? '.galgame-poster' : 'h3')
+      const back = event.target.closest<HTMLElement>('[data-back-note], [data-back-game]')
+      if (!card && !back) return
+      const game = Boolean(back?.dataset.backGame || card?.matches('.galgame-library-card'))
+      const detail = game ? '.artbook-visual' : '.reader-paper h1'
+      const thumbnail = game ? '.galgame-poster' : 'h3'
+      const source = back ? document.querySelector(detail) : card?.querySelector(thumbnail)
+      const id = back?.dataset.backGame || back?.dataset.backNote
+      const selector = id
+        ? '[data-' + (game ? 'game' : 'note') + '-id="' + CSS.escape(id) + '"] ' + thumbnail
+        : detail
       if (!source) return
       const start = source.getBoundingClientRect()
       const observer = new MutationObserver(() => {
-        const target = document.querySelector(game ? '.artbook-visual' : '.reader-paper h1')
+        const target = document.querySelector(selector)
         if (!target) return
+        if (back) target.scrollIntoView({ block: 'nearest', behavior: 'instant' })
         const end = target.getBoundingClientRect()
         if (!end.width || !end.height) return
         cancelPending?.()

@@ -397,7 +397,7 @@ export function NoteReaderPage() {
     >
       <header className="reader-toolbar">
         <button
-          className="reader-back"
+          className="reader-back" data-back-note={focusMode ? undefined : id}
           onPointerDown={releaseTextInteraction}
           onClick={() =>
             focusMode
