@@ -180,7 +180,7 @@
 .layout-hidden { border-top: 1px solid var(--v2-border); padding-top: 14px; }
 .layout-dialog footer { margin-top: 20px; justify-content: flex-end; }
 .layout-dialog footer button:first-child { margin-right: auto; }
-.app[data-theme-skin="starry-night"] .layout-dialog .layout-preview button[aria-pressed="true"] { color: var(--v2-ink); }
+.app[data-theme-mode="dark"] .layout-dialog .layout-preview button[aria-pressed="true"] { color: var(--v2-ink); }
 
 .app > .v2-ambient-canvas { position: fixed; z-index: 0; }
 .app:is([data-theme-skin="maple-dusk"], [data-theme-skin="first-snow"], [data-theme-skin="summer-sky"]):has(.cinematic-home) > .v2-ambient-canvas {

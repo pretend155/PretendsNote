@@ -1166,6 +1166,33 @@
 }
 
 /* 减少动态效果兜底 */
+/* 12. 根治暗黑模式下 Live2D iframe 因 color-scheme 不一致产生的纯白底块 */
+.study-assistant iframe {
+  color-scheme: light !important;
+  background: transparent !important;
+}
+
+/* 13. 精修首页 Bento「正在游玩」卡片徽章防竖向换行 */
+.v2-bento-slot .playing-card {
+  grid-template-columns: 96px minmax(0, 1fr) 22px;
+  gap: 14px;
+}
+
+.v2-bento-slot .playing-info h2 {
+  font-size: 20px;
+}
+
+.v2-bento-slot .playing-meta {
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-top: 12px;
+}
+
+.v2-bento-slot .playing-meta > span,
+.v2-bento-slot .playing-meta .bookmark-status {
+  white-space: nowrap;
+}
+
 .reduce-motion :is(.v3-toast, .v3-toast-progress, .v3-control-center, .v3-editor-selection-bar, .pomodoro-dial.v3-svg-dial.running .v3-pomodoro-ring circle.progress) {
   animation: none !important;
 }

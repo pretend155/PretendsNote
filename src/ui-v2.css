@@ -1972,11 +1972,11 @@
   border: 1.5px solid currentColor;
   box-shadow: inset 0 0 10px currentColor;
 }
-.app:not([data-theme-skin="starry-night"]) .welcome-slide-stage[data-bright="false"] .welcome-readability-gradient {
+.app:not([data-theme-mode="dark"]) .welcome-slide-stage[data-bright="false"] .welcome-readability-gradient {
   background: linear-gradient(100deg,#fffafdf5,#f7f6fbd9 39%,transparent 73%) !important;
 }
-.app[data-theme-skin="starry-night"] .welcome-slide-stage[data-bright="true"] .welcome-readability-gradient {
-  background: linear-gradient(100deg,#141126fa,#19152dde 40%,transparent 76%) !important;
+.app[data-theme-mode="dark"] .welcome-slide-stage[data-bright="true"] .welcome-readability-gradient {
+  background: var(--v2-hero-overlay) !important;
 }
 .app .tunable-scene-background :is(.page-heading,.section-heading) {
   background: var(--v2-surface-strong);
