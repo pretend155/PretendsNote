@@ -13,7 +13,7 @@ import {
 } from './themeSkin'
 
 describe('theme skin & ambient effects settings', () => {
-  it('provides six distinct skins with light and dark modes', () => {
+  it('provides eight distinct skins with light and dark modes', () => {
     expect(THEME_SKINS.map((item) => item.id)).toEqual([
       'sakura-glass',
       'starry-night',
@@ -21,10 +21,17 @@ describe('theme skin & ambient effects settings', () => {
       'maple-dusk',
       'first-snow',
       'summer-sky',
+      'warm-study',
+      'cyber-noir',
     ])
     expect(themeSkinMode('sakura-glass')).toBe('light')
     expect(themeSkinMode('starry-night')).toBe('dark')
     expect(themeSkinMode('aurora-prism')).toBe('light')
+    expect(themeSkinMode('maple-dusk')).toBe('light')
+    expect(themeSkinMode('first-snow')).toBe('light')
+    expect(themeSkinMode('summer-sky')).toBe('light')
+    expect(themeSkinMode('warm-study')).toBe('dark')
+    expect(themeSkinMode('cyber-noir')).toBe('dark')
   })
 
   it('normalizes invalid skin and ambient payloads safely', () => {

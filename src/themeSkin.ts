@@ -1,4 +1,4 @@
-export type ThemeSkinId = 'sakura-glass' | 'starry-night' | 'aurora-prism' | 'maple-dusk' | 'first-snow' | 'summer-sky'
+export type ThemeSkinId = 'sakura-glass' | 'starry-night' | 'aurora-prism' | 'maple-dusk' | 'first-snow' | 'summer-sky' | 'warm-study' | 'cyber-noir'
 
 export type ThemeSkinMeta = {
   id: ThemeSkinId
@@ -50,6 +50,20 @@ export const THEME_SKINS: readonly ThemeSkinMeta[] = [
     subtitle: '海盐薄荷 · 萤火与晴空',
     mode: 'light',
     swatches: ['#dff9f1', '#087e75', '#4db9d1'],
+  },
+  {
+    id: 'warm-study',
+    name: '暮夜书房',
+    subtitle: '暖棕低蓝光 · 琥珀台灯光晕',
+    mode: 'dark',
+    swatches: ['#181310', '#d98c52', '#a87c5a'],
+  },
+  {
+    id: 'cyber-noir',
+    name: '黑胶霓夜',
+    subtitle: '深邃炭黑 · 霓虹青紫流光',
+    mode: 'dark',
+    swatches: ['#090a10', '#7e6bff', '#34d4c8'],
   },
 ] as const
 
@@ -142,5 +156,5 @@ export function saveAmbientEffects(
 }
 
 export function themeSkinMode(skin: ThemeSkinId): 'light' | 'dark' {
-  return skin === 'starry-night' ? 'dark' : 'light'
+  return THEME_SKINS.find(item => item.id === skin)?.mode ?? 'light'
 }

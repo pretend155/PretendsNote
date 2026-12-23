@@ -38,6 +38,7 @@ import {
 } from "../appearance";
 import type { AppearanceSettings, MusicVisualSettings, SceneAppearance } from "../types";
 import { skinAccent, THEME_SKINS } from "../themeSkin";
+import { FONT_PRESETS } from "../uiTypography";
 import { CroppedImage, ImageCropDialog, type CropValues } from "../components/ImageCropDialog";
 
 type SceneKind = BackgroundKind | "welcome";
@@ -85,6 +86,10 @@ export function BackgroundSettingsPage() {
     setThemeSkin, autoTheme, setAutoTheme,
     ambientEffects,
     setAmbientEffects,
+    fontPreset,
+    setFontPreset,
+    sidebarAutoHide,
+    setSidebarAutoHide,
     saveAppearance,
     saveBackground,
     refreshAppearance,
@@ -337,7 +342,30 @@ export function BackgroundSettingsPage() {
         </div>
         <label className="day-switch">
           <input type="checkbox" checked={autoTheme} onChange={event => setAutoTheme(event.target.checked)} />
-          自动昼夜切换 · 07:00 使用所选浅色主题，19:00 切换深夜星穹。手动换肤会关闭自动切换。
+          自动昼夜切换 · 07:00 使用所选浅色皮肤，19:00 切换所选暗黑皮肤（默认深夜星穹）。手动换肤会关闭自动切换。
+        </label>
+        <div className="v3-settings-row">
+          <div>
+            <strong>排印字体方案</strong>
+            <span>实时切换全站标题与正文字体搭配</span>
+          </div>
+          <div className="v3-font-pills">
+            {FONT_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                className={fontPreset === preset.id ? "active" : ""}
+                onClick={() => setFontPreset(preset.id)}
+                title={preset.subtitle}
+              >
+                {preset.name}
+              </button>
+            ))}
+          </div>
+        </div>
+        <label className="day-switch">
+          <input type="checkbox" checked={sidebarAutoHide} onChange={event => setSidebarAutoHide(event.target.checked)} />
+          侧栏边缘自动呼出 · 开启后内容区全宽显示，鼠标贴近窗口最左缘时平滑呼出导航栏。
         </label>
         <h3>视觉特效</h3>
         <div className="v2-ambient-toggles">

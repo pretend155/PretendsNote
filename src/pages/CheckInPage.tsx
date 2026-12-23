@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import {
+  Award,
   CalendarCheck2,
   CalendarDays,
   Check,
@@ -9,6 +10,7 @@ import {
   Coffee,
   Flame,
   LoaderCircle,
+  Maximize2,
   Pause,
   Play,
   Plus,
@@ -17,8 +19,10 @@ import {
   Timer,
   Trash2,
   Trophy,
+  X,
 } from "lucide-react";
 import {
+  addLocalDays,
   calendarDays,
   checkInStats,
   dailyQuote,
@@ -26,6 +30,8 @@ import {
 } from "../checkin";
 import { useLibrary } from "../library";
 import { usePreferences } from "../preferences";
+import { OverlayPortal } from "../components/OverlayPortal";
+import { notifyToast } from "../toast";
 import type { DailyTask } from "../types";
 import { sceneVariables } from "../appearance";
 import {
@@ -148,6 +154,7 @@ export function CheckInPage() {
   const [pomodoro, setPomodoro] = useState<PomodoroState>(() =>
     readPomodoroState(window.localStorage.getItem(POMODORO_STORAGE_KEY)),
   );
+  const [zenOpen, setZenOpen] = useState(false);
   const [clockSeconds, setClockSeconds] = useState(() =>
     secondsLeft(pomodoro),
   );
@@ -181,6 +188,44 @@ export function CheckInPage() {
     1,
     Math.max(0, 1 - clockSeconds / durationFor(pomodoro.mode)),
   );
+  const ringRadius = 74;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringDashOffset = ringCircumference * (1 - timerProgress);
+  const checkedSet = useMemo(() => new Set(checkIns), [checkIns]);
+  const heatmapWeeks = useMemo(() => {
+    const totalDays = 26 * 7;
+    const allDays = Array.from({ length: totalDays }, (_, index) => {
+      const date = addLocalDays(today, index - (totalDays - 1));
+      return { date, done: checkedSet.has(date), today: date === today };
+    });
+    const weeks: Array<typeof allDays> = [];
+    for (let i = 0; i < allDays.length; i += 7) {
+      weeks.push(allDays.slice(i, i + 7));
+    }
+    return weeks;
+  }, [checkedSet, today]);
+  const milestones = useMemo(
+    () => [
+      { id: "first", label: "初启星火", desc: "累计 1 天", unlocked: checkIns.length >= 1 },
+      { id: "streak7", label: "七日连击", desc: "连续 7 天", unlocked: stats.longestStreak >= 7 },
+      { id: "total10", label: "十日留痕", desc: "累计 10 天", unlocked: checkIns.length >= 10 },
+      { id: "streak30", label: "自律行者", desc: "连续 30 天", unlocked: stats.longestStreak >= 30 },
+      { id: "total100", label: "百日书房", desc: "累计 100 天", unlocked: checkIns.length >= 100 },
+    ],
+    [checkIns.length, stats.longestStreak],
+  );
+
+  useEffect(() => {
+    if (!zenOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setZenOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [zenOpen]);
 
   function commitPomodoro(next: PomodoroState) {
     window.localStorage.setItem(POMODORO_STORAGE_KEY, JSON.stringify(next));
@@ -250,7 +295,13 @@ export function CheckInPage() {
     setWorking(true);
     setError("");
     try {
-      await toggleCheckIn(today, !stats.checkedToday);
+      const nextChecked = !stats.checkedToday;
+      await toggleCheckIn(today, nextChecked);
+      notifyToast(
+        nextChecked ? "今日学习已打卡，继续保持节奏！" : "已撤销今日打卡",
+        nextChecked ? "success" : "info",
+        2400,
+      );
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
@@ -467,6 +518,42 @@ export function CheckInPage() {
           </article>
         </aside>
       </section>
+      <section className="v3-year-footprint">
+        <header>
+          <div>
+            <p>Half-year footprint</p>
+            <h2><CalendarDays size={18} /> 学习热力足迹 <small>近 26 周 · 累计 {checkIns.length} 天</small></h2>
+          </div>
+          <div className="v3-milestones" aria-label="打卡纪念印章">
+            {milestones.map((item) => (
+              <span
+                key={item.id}
+                className={`v3-stamp ${item.unlocked ? "unlocked" : ""}`}
+                title={`${item.label}（${item.desc}）`}
+              >
+                <Award size={13} />
+                {item.label}
+              </span>
+            ))}
+          </div>
+        </header>
+        <div className="v3-heatmap-scroll">
+          <div className="v3-year-heatmap" role="img" aria-label={`最近 26 周共打卡 ${heatmapWeeks.flat().filter((d) => d.done).length} 天`}>
+            {heatmapWeeks.map((week, weekIdx) => (
+              <div className="v3-heatmap-col" key={weekIdx}>
+                {week.map((day) => (
+                  <i
+                    key={day.date}
+                    className={`${day.done ? "done" : ""} ${day.today ? "today" : ""}`}
+                    title={`${day.date}${day.done ? " · 已打卡" : ""}`}
+                  />
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
       <section className="daily-tasks-paper pomodoro-paper">
         <header>
           <div>
@@ -502,10 +589,21 @@ export function CheckInPage() {
               </button>
             </div>
             <div
-              className="pomodoro-dial"
+              className={`pomodoro-dial v3-svg-dial ${pomodoro.status === "running" ? "running" : ""}`}
               style={{ "--timer-progress": `${timerProgress * 360}deg` } as CSSProperties}
             >
-              <div>
+              <svg className="v3-pomodoro-ring" viewBox="0 0 168 168" aria-hidden="true">
+                <circle className="track" cx="84" cy="84" r={ringRadius} />
+                <circle
+                  className="progress"
+                  cx="84"
+                  cy="84"
+                  r={ringRadius}
+                  strokeDasharray={ringCircumference}
+                  strokeDashoffset={ringDashOffset}
+                />
+              </svg>
+              <div className="v3-dial-inner">
                 <small>{pomodoro.mode === "focus" ? "FOCUS" : "BREAK"}</small>
                 <strong>{formatPomodoroTime(clockSeconds)}</strong>
                 <span>
@@ -549,6 +647,14 @@ export function CheckInPage() {
                 aria-label="重置本轮计时"
               >
                 <RotateCcw size={15} />
+              </button>
+              <button
+                className="pomodoro-reset"
+                onClick={() => setZenOpen(true)}
+                aria-label="进入专注全屏"
+                title="进入极简专注全屏"
+              >
+                <Maximize2 size={15} />
               </button>
             </div>
             {timerNotice && <p className="pomodoro-notice">{timerNotice}</p>}
@@ -615,6 +721,68 @@ export function CheckInPage() {
           </div>
         </div>
       </section>
+
+      {zenOpen && (
+        <OverlayPortal lockScroll>
+          <div className={`v3-pomodoro-zen ${pomodoro.mode}`} role="dialog" aria-modal="true" aria-label="极简专注全屏">
+            <button type="button" className="v3-zen-close" onClick={() => setZenOpen(false)} aria-label="退出专注全屏">
+              <X size={18} />
+              <span>退出专注 (Esc)</span>
+            </button>
+            <div className="v3-zen-glow" aria-hidden="true" />
+            <p className="v3-zen-mode">{pomodoro.mode === "focus" ? "DEEP FOCUS SESSION" : "MINDFUL BREAK"}</p>
+            <div className={`v3-zen-dial ${pomodoro.status === "running" ? "running" : ""}`}>
+              <svg viewBox="0 0 168 168" aria-hidden="true">
+                <circle className="track" cx="84" cy="84" r={ringRadius} />
+                <circle
+                  className="progress"
+                  cx="84"
+                  cy="84"
+                  r={ringRadius}
+                  strokeDasharray={ringCircumference}
+                  strokeDashoffset={ringDashOffset}
+                />
+              </svg>
+              <strong>{formatPomodoroTime(clockSeconds)}</strong>
+            </div>
+            <h2 className="v3-zen-task">
+              {pomodoro.mode === "break"
+                ? "让眼睛和思绪都歇一会儿"
+                : selectedTask
+                  ? selectedTask.title
+                  : "沉浸在当下这一刻"}
+            </h2>
+            <div className="v3-zen-actions">
+              <button
+                type="button"
+                className="primary-button"
+                disabled={pomodoro.mode === "focus" && !selectedTask}
+                onClick={() => {
+                  setTimerNotice("");
+                  commitPomodoro(
+                    pomodoro.status === "running"
+                      ? pausePomodoro(pomodoro)
+                      : startPomodoro(pomodoro),
+                  );
+                }}
+              >
+                {pomodoro.status === "running" ? <Pause size={17} /> : <Play size={17} />}
+                {pomodoro.status === "running" ? "暂停" : pomodoro.status === "paused" ? "继续" : "开始专注"}
+              </button>
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => {
+                  setTimerNotice("");
+                  commitPomodoro(resetPomodoro(pomodoro));
+                }}
+              >
+                <RotateCcw size={16} /> 重置
+              </button>
+            </div>
+          </div>
+        </OverlayPortal>
+      )}
     </div>
   );
 }

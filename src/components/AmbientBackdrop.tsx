@@ -28,7 +28,7 @@ function createParticle(width: number, height: number, skin: ThemeSkinId, initia
       hue: skin === 'maple-dusk' ? 12 + Math.random() * 25 : 335 + Math.random() * 20,
     }
   }
-  if (skin === 'starry-night') {
+  if (skin === 'starry-night' || skin === 'cyber-noir') {
     return {
       x: Math.random() * width,
       y: Math.random() * height,
@@ -38,7 +38,20 @@ function createParticle(width: number, height: number, skin: ThemeSkinId, initia
       alpha: 0.22 + Math.random() * 0.58,
       phase: Math.random() * Math.PI * 2,
       spin: 0.015 + Math.random() * 0.025,
-      hue: 215 + Math.random() * 95,
+      hue: skin === 'cyber-noir' ? (Math.random() > 0.5 ? 175 + Math.random() * 18 : 252 + Math.random() * 28) : 215 + Math.random() * 95,
+    }
+  }
+  if (skin === 'warm-study') {
+    return {
+      x: Math.random() * width,
+      y: Math.random() * height,
+      vx: (Math.random() - 0.5) * 0.16,
+      vy: -0.06 - Math.random() * 0.14,
+      size: 1.8 + Math.random() * 3.2,
+      alpha: 0.18 + Math.random() * 0.34,
+      phase: Math.random() * Math.PI * 2,
+      spin: 0.01 + Math.random() * 0.018,
+      hue: 28 + Math.random() * 18,
     }
   }
   return {
@@ -147,14 +160,14 @@ export function AmbientBackdrop() {
           }
           context.fill()
           context.restore()
-        } else if (themeSkin === 'starry-night') {
-          p.x += p.vx
+        } else if (themeSkin === 'starry-night' || themeSkin === 'cyber-noir' || themeSkin === 'warm-study') {
+          p.x += p.vx + (themeSkin === 'warm-study' ? Math.sin(p.phase) * 0.18 : 0)
           p.y += p.vy
           if (p.y < -12) p.y = height + 10
           if (p.x < -12) p.x = width + 10
           if (p.x > width + 12) p.x = -10
           const twinkle = p.alpha * (0.52 + 0.48 * Math.sin(p.phase * 1.7))
-          context.fillStyle = `hsla(${p.hue}, 82%, 86%, ${twinkle})`
+          context.fillStyle = `hsla(${p.hue}, ${themeSkin === 'warm-study' ? 88 : 84}%, ${themeSkin === 'warm-study' ? 76 : 84}%, ${twinkle})`
           context.beginPath()
           context.arc(p.x, p.y, p.size, 0, Math.PI * 2)
           context.fill()
@@ -179,7 +192,7 @@ export function AmbientBackdrop() {
         }
       }
 
-      if (themeSkin === 'starry-night') {
+      if (themeSkin === 'starry-night' || themeSkin === 'cyber-noir') {
         meteorTimer += 1
         if (!meteor && meteorTimer > 260 && Math.random() < 0.015) {
           meteorTimer = 0

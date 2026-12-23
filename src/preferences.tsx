@@ -17,6 +17,13 @@ import {
   type AmbientEffectsSettings,
   type ThemeSkinId,
 } from './themeSkin'
+import {
+  loadFontPreset,
+  loadSidebarAutoHide,
+  saveFontPreset,
+  saveSidebarAutoHide,
+  type FontPresetId,
+} from './uiTypography'
 
 export type BackgroundKind = 'home' | 'checkIn' | 'galgame' | 'bookshelf' | 'music' | 'bookmarks' | 'knowledgeMap'
 
@@ -41,6 +48,8 @@ type Preferences = {
   setAutoTheme: (enabled: boolean) => void
   themeSkin: ThemeSkinId
   ambientEffects: AmbientEffectsSettings
+  fontPreset: FontPresetId
+  sidebarAutoHide: boolean
   saveBackground: (kind: BackgroundKind, sourcePath: string | null) => Promise<void>
   setPreviewBackground: (kind: BackgroundKind, value: string) => void
   refreshBackgrounds: () => Promise<void>
@@ -58,6 +67,8 @@ type Preferences = {
   setMusicEffects: (value: MusicEffectsSettings) => void
   setThemeSkin: (value: ThemeSkinId, point?: { clientX: number; clientY: number }) => void
   setAmbientEffects: (value: AmbientEffectsSettings) => void
+  setFontPreset: (value: FontPresetId) => void
+  setSidebarAutoHide: (value: boolean) => void
 }
 
 const PreferencesContext = createContext<Preferences | null>(null)
@@ -107,18 +118,28 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('focus', update)
     }
   }, [autoTheme])
-  const daySkin = manualSkin === 'starry-night' ? 'sakura-glass' : manualSkin
-  const themeSkin = autoTheme ? (hour >= 19 || hour < 7 ? 'starry-night' : daySkin) : manualSkin
+  const isManualDark = themeSkinMode(manualSkin) === 'dark'
+  const daySkin: ThemeSkinId = isManualDark ? 'sakura-glass' : manualSkin
+  const nightSkin: ThemeSkinId = isManualDark ? manualSkin : 'starry-night'
+  const themeSkin = autoTheme ? (hour >= 19 || hour < 7 ? nightSkin : daySkin) : manualSkin
   function setAutoTheme(enabled: boolean) {
     localStorage.setItem('pretends-auto-theme', String(enabled))
     setAuto(enabled)
   }
   const [ambientEffects, setAmbientEffectsState] = useState<AmbientEffectsSettings>(() => loadAmbientEffects())
+  const [fontPreset, setFontPresetState] = useState<FontPresetId>(() => loadFontPreset())
+  const [sidebarAutoHide, setSidebarAutoHideState] = useState<boolean>(() => loadSidebarAutoHide())
 
   useEffect(() => {
+    const mode = themeSkinMode(themeSkin)
     document.documentElement.dataset.themeSkin = themeSkin
-    document.documentElement.style.colorScheme = themeSkinMode(themeSkin)
+    document.documentElement.dataset.themeMode = mode
+    document.documentElement.style.colorScheme = mode
   }, [themeSkin])
+
+  useEffect(() => {
+    document.documentElement.dataset.fontPreset = fontPreset
+  }, [fontPreset])
 
   const apply = useCallback((value: PageBackgrounds) => {
     const next = urls(value)
@@ -250,6 +271,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     musicEffects,
     autoTheme, setAutoTheme, themeSkin,
     ambientEffects,
+    fontPreset,
+    sidebarAutoHide,
     saveBackground,
     setPreviewBackground,
     refreshBackgrounds,
@@ -295,7 +318,13 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     setAmbientEffects(value) {
       setAmbientEffectsState(saveAmbientEffects(value))
     },
-  }), [autoTheme, manualSkin, ambientEffects, appearance, assistantSettings, assistantSettingsLoaded, avatar, background, bookmarksBackground, bookshelfBackground, checkInBackground, galgameBackground, knowledgeMapBackground, musicBackground, musicEffects, nickname, previewAssistantSettings, readerSettings, reduceMotion, refreshAppearance, refreshAssistantSettings, refreshBackgrounds, refreshProfile, refreshReaderSettings, saveAppearance, saveAssistantSettings, saveBackground, saveProfile, saveReaderSettings, saveShortcuts, setPreviewBackground, shortcuts, themeSkin])
+    setFontPreset(value) {
+      setFontPresetState(saveFontPreset(value))
+    },
+    setSidebarAutoHide(value) {
+      setSidebarAutoHideState(saveSidebarAutoHide(value))
+    },
+  }), [autoTheme, manualSkin, ambientEffects, appearance, assistantSettings, assistantSettingsLoaded, avatar, background, bookmarksBackground, bookshelfBackground, checkInBackground, fontPreset, galgameBackground, knowledgeMapBackground, musicBackground, musicEffects, nickname, previewAssistantSettings, readerSettings, reduceMotion, refreshAppearance, refreshAssistantSettings, refreshBackgrounds, refreshProfile, refreshReaderSettings, saveAppearance, saveAssistantSettings, saveBackground, saveProfile, saveReaderSettings, saveShortcuts, setPreviewBackground, shortcuts, sidebarAutoHide, themeSkin])
 
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>
 }

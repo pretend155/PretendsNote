@@ -244,6 +244,9 @@ export function NotebooksPage() {
                     <span>{String(index + 1).padStart(2, "0")}</span>
                   </>
                 )}
+                <span className="book-spine" aria-hidden="true" />
+                <span className="book-pages-edge" aria-hidden="true" />
+                <span className="book-ribbon" aria-hidden="true">{notebook.noteCount} 篇</span>
                 <div className="book-shine" />
               </div>
               <footer>

@@ -29,6 +29,7 @@ import { CroppedImage, ImageCropDialog, type CropValues } from "../components/Im
 import { addLocalDays, checkInStats, localDateKey } from "../checkin";
 import { NewNoteMenu } from "../components/NewNoteMenu";
 import { sceneVariables } from "../appearance";
+import { notifyToast } from "../toast";
 import type { FavoriteGalgameScreenshot } from "../types";
 
 function slideStyle(image: string, crop?: CropValues) {
@@ -60,7 +61,8 @@ export function HomePage() {
       localStorage.setItem(storageKey, JSON.stringify(layout));
       setLayout(layout);
       setLive(null);
-    } catch { window.alert("布局保存失败，请检查存储空间。"); }
+      notifyToast("首页实时布局已保存", "success", 2200);
+    } catch { notifyToast("布局保存失败，请检查存储空间。", "error"); }
   }
   const [editingLayout, setEditingLayout] = useState(false);
   const showWelcome = layout.order.includes("welcome");
@@ -117,7 +119,8 @@ export function HomePage() {
       localStorage.setItem("pretends-welcome-crops", JSON.stringify(updated));
       setCrops(updated);
       setCropRatio(0);
-    } catch { window.alert("裁切保存失败，请检查存储空间。"); }
+      notifyToast(value ? "轮播图裁切已保存" : "已恢复原图构图", "success", 2200);
+    } catch { notifyToast("裁切保存失败，请检查存储空间。", "error"); }
   }
   const [brightSlide, setBrightSlide] = useState(false);
   useEffect(() => {

@@ -33,6 +33,7 @@ import { nextBackTopVisibility } from "../readerScroll";
 import { releaseTextInteraction } from "../interaction";
 import { ReaderAnnotations } from "../components/ReaderAnnotations";
 import { ShareCardDialog } from "../components/ShareCardDialog";
+import { ImageZoomLightbox } from "../components/ImageZoomLightbox";
 
 const browserProgressKey = (id: string) => `pretend-reader-progress:${id}`;
 
@@ -66,6 +67,7 @@ export function NoteReaderPage() {
   const [annotationCount, setAnnotationCount] = useState(0);
   const [shareOpen, setShareOpen] = useState(false);
   const [shareInitialExcerpt, setShareInitialExcerpt] = useState("");
+  const [zoomImage, setZoomImage] = useState<{ src: string; alt: string } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const markdownRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef(0);
@@ -633,9 +635,18 @@ export function NoteReaderPage() {
             <ReactMarkdown
               remarkPlugins={[remarkGfm, remarkReaderHeadingIds]}
               components={{
-                img: ({ src, alt }) => (
-                  <img src={imageSource(src)} alt={alt || ""} />
-                ),
+                img: ({ src, alt }) => {
+                  const resolved = imageSource(src);
+                  return (
+                    <img
+                      src={resolved}
+                      alt={alt || ""}
+                      className="reader-zoomable-image"
+                      title="点击放大查看"
+                      onClick={() => resolved && setZoomImage({ src: resolved, alt: alt || "笔记插图" })}
+                    />
+                  );
+                },
                 table: ({ children }) => (
                   <div className="reader-table-scroll">
                     <table>{children}</table>
@@ -759,6 +770,13 @@ export function NoteReaderPage() {
           initialExcerpt={shareInitialExcerpt}
           nickname={nickname}
           onClose={() => setShareOpen(false)}
+        />
+      )}
+      {zoomImage && (
+        <ImageZoomLightbox
+          src={zoomImage.src}
+          alt={zoomImage.alt}
+          onClose={() => setZoomImage(null)}
         />
       )}
     </div>

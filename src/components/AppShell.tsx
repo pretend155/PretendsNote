@@ -10,11 +10,14 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Coffee,
+  Disc3,
   FileText,
   Gamepad2,
   Home,
   GripHorizontal,
   PanelsTopLeft,
+  PanelLeftClose,
   Maximize, Minimize,
   Leaf,
   Snowflake,
@@ -29,8 +32,10 @@ import {
   Search,
   SkipBack,
   SkipForward,
+  SlidersHorizontal,
   Sparkles,
   Sun,
+  Type,
   Wand2,
   Maximize2,
   Minus,
@@ -49,7 +54,10 @@ import { useMusicPlayer } from "../musicPlayer";
 import { StudyAssistant } from "./StudyAssistant";
 import { AmbientBackdrop } from "./AmbientBackdrop";
 import { OverlayPortal } from "./OverlayPortal";
-import { skinAccent, THEME_SKINS, type ThemeSkinId } from "../themeSkin";
+import { ToastHost } from "./ToastHost";
+import { skinAccent, THEME_SKINS, themeSkinMode, type ThemeSkinId } from "../themeSkin";
+import { FONT_PRESETS } from "../uiTypography";
+import { notifyToast } from "../toast";
 import { useLibrary } from "../library";
 import {
   parseNoteRoute,
@@ -92,6 +100,8 @@ const titles: Record<string, string> = {
 };
 
 function SkinIcon({ skin }: { skin: ThemeSkinId }) {
+  if (skin === "warm-study") return <Coffee size={14} />;
+  if (skin === "cyber-noir") return <Disc3 size={14} />;
   if (skin === "maple-dusk") return <Leaf size={14} />;
   if (skin === "first-snow") return <Snowflake size={14} />;
   if (skin === "summer-sky") return <Waves size={14} />;
@@ -102,9 +112,22 @@ function SkinIcon({ skin }: { skin: ThemeSkinId }) {
 
 function TitleBar({ toggleFull }: { toggleFull: () => void }) {
   const location = useLocation();
-  const { themeSkin, setThemeSkin, ambientEffects, setAmbientEffects, shortcuts } = usePreferences();
+  const {
+    themeSkin,
+    setThemeSkin,
+    ambientEffects,
+    setAmbientEffects,
+    fontPreset,
+    setFontPreset,
+    sidebarAutoHide,
+    setSidebarAutoHide,
+    shortcuts,
+  } = usePreferences();
   const [skinMenuOpen, setSkinMenuOpen] = useState(false);
+  const [controlOpen, setControlOpen] = useState(false);
   const currentSkinMeta = THEME_SKINS.find((item) => item.id === themeSkin) || THEME_SKINS[0];
+  const lightSkins = THEME_SKINS.filter((item) => item.mode === "light");
+  const darkSkins = THEME_SKINS.filter((item) => item.mode === "dark");
   const title =
     Object.entries(titles).find(([key]) =>
       key === "/"
@@ -116,11 +139,11 @@ function TitleBar({ toggleFull }: { toggleFull: () => void }) {
       ? getCurrentWindow()
       : null;
   const startWindowDrag = (event: ReactMouseEvent<HTMLElement>) => {
-    if (event.button !== 0 || (event.target as HTMLElement).closest(".window-controls, .titlebar-tools")) return;
+    if (event.button !== 0 || (event.target as HTMLElement).closest(".window-controls, .titlebar-tools, .titlebar-spotlight")) return;
     void desktopWindow?.startDragging();
   };
   const toggleWindowMaximize = (event: ReactMouseEvent<HTMLElement>) => {
-    if ((event.target as HTMLElement).closest(".window-controls, .titlebar-tools")) return;
+    if ((event.target as HTMLElement).closest(".window-controls, .titlebar-tools, .titlebar-spotlight")) return;
     void desktopWindow?.toggleMaximize();
   };
   return (
@@ -128,32 +151,30 @@ function TitleBar({ toggleFull }: { toggleFull: () => void }) {
       <div className="titlebar-brand">
         <BookHeart size={17} /> Pretend's Note
       </div>
-      <div className="titlebar-page">
-        {title}
+      <div className="titlebar-center">
+        <button
+          type="button"
+          className="titlebar-spotlight"
+          onClick={() => window.dispatchEvent(new CustomEvent("pretend:open-command-center", { detail: { mode: "quick" } }))}
+          title={`快速检索笔记与命令 (${shortcuts.quickOpen})`}
+          aria-label={`当前页面：${title}，点击快速检索`}
+        >
+          <Search size={13} />
+          <span className="spotlight-page">{title}</span>
+          <i className="spotlight-divider" aria-hidden="true" />
+          <span className="spotlight-hint">快速检索…</span>
+          <kbd>{shortcuts.quickOpen}</kbd>
+        </button>
       </div>
       <div className="titlebar-right">
-        <div className="titlebar-tools" aria-label="快捷视觉与搜索工具">
-          <button className="titlebar-tool-btn icon-only" onClick={toggleFull} title="沉浸全屏 F11" aria-label="沉浸全屏"><Maximize size={14} /></button>
-          {location.pathname === "/" && (
-            <button type="button" className="titlebar-tool-btn" aria-label="首页布局"
-              onClick={() => window.dispatchEvent(new Event("pretend:edit-home-layout"))}>
-              <PanelsTopLeft size={14} />布局
-            </button>
-          )}
-          <button
-            type="button"
-            className="titlebar-search-pill"
-            onClick={() => window.dispatchEvent(new CustomEvent("pretend:open-command-center", { detail: { mode: "quick" } }))}
-            title={`快速检索笔记 (${shortcuts.quickOpen})`}
-          >
-            <Search size={13} />
-            <span>检索</span>
-            <kbd>{shortcuts.quickOpen}</kbd>
-          </button>
+        <div className="titlebar-tools" aria-label="快捷视觉与控制中心">
           <button
             type="button"
             className={`titlebar-tool-btn ${skinMenuOpen ? "active" : ""}`}
-            onClick={() => setSkinMenuOpen((open) => !open)}
+            onClick={() => {
+              setControlOpen(false);
+              setSkinMenuOpen((open) => !open);
+            }}
             aria-label="切换主题皮肤"
             aria-expanded={skinMenuOpen}
             title={`当前皮肤：${currentSkinMeta.name}`}
@@ -163,19 +184,23 @@ function TitleBar({ toggleFull }: { toggleFull: () => void }) {
           </button>
           <button
             type="button"
-            className={`titlebar-tool-btn icon-only ${ambientEffects.enabled ? "active" : ""}`}
-            onClick={() => setAmbientEffects({ ...ambientEffects, enabled: !ambientEffects.enabled })}
-            aria-label={ambientEffects.enabled ? "关闭氛围特效" : "开启氛围特效"}
-            title={ambientEffects.enabled ? "氛围粒子与光影：已开启" : "氛围粒子与光影：已关闭"}
+            className={`titlebar-tool-btn icon-only ${controlOpen ? "active" : ""}`}
+            onClick={() => {
+              setSkinMenuOpen(false);
+              setControlOpen((open) => !open);
+            }}
+            aria-label="书房控制中心"
+            aria-expanded={controlOpen}
+            title="书房控制中心（特效 / 字体 / 全屏 / 布局）"
           >
-            <Wand2 size={14} />
+            <SlidersHorizontal size={14} />
           </button>
         </div>
         {skinMenuOpen && (
           <OverlayPortal>
             <div className="v2-skin-popover-scrim" onMouseDown={() => setSkinMenuOpen(false)}>
               <section
-                className="v2-skin-popover"
+                className="v2-skin-popover v3-skin-popover"
                 role="dialog"
                 aria-label="选择主题皮肤"
                 onMouseDown={(event) => event.stopPropagation()}
@@ -187,13 +212,14 @@ function TitleBar({ toggleFull }: { toggleFull: () => void }) {
                   </div>
                   <Palette size={16} />
                 </header>
+                <div className="v3-skin-group-label">浅色画册 · {lightSkins.length}</div>
                 <div className="v2-skin-list">
-                  {THEME_SKINS.map((skin) => (
+                  {lightSkins.map((skin) => (
                     <button
                       key={skin.id}
                       type="button"
                       className={themeSkin === skin.id ? "active" : ""}
-                      onClick={event => {
+                      onClick={(event) => {
                         setThemeSkin(skin.id, event);
                         setSkinMenuOpen(false);
                       }}
@@ -211,6 +237,127 @@ function TitleBar({ toggleFull }: { toggleFull: () => void }) {
                     </button>
                   ))}
                 </div>
+                <div className="v3-skin-group-label dark">暗黑夜色 · {darkSkins.length}</div>
+                <div className="v2-skin-list">
+                  {darkSkins.map((skin) => (
+                    <button
+                      key={skin.id}
+                      type="button"
+                      className={themeSkin === skin.id ? "active" : ""}
+                      onClick={(event) => {
+                        setThemeSkin(skin.id, event);
+                        setSkinMenuOpen(false);
+                      }}
+                    >
+                      <span className="v2-skin-swatches" aria-hidden="true">
+                        {skin.swatches.map((hex) => (
+                          <i key={hex} style={{ background: hex }} />
+                        ))}
+                      </span>
+                      <span className="v2-skin-copy">
+                        <strong>{skin.name}</strong>
+                        <small>{skin.subtitle}</small>
+                      </span>
+                      {themeSkin === skin.id && <Check size={15} className="v2-skin-check" />}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            </div>
+          </OverlayPortal>
+        )}
+        {controlOpen && (
+          <OverlayPortal>
+            <div className="v2-skin-popover-scrim" onMouseDown={() => setControlOpen(false)}>
+              <section
+                className="v3-control-center"
+                role="dialog"
+                aria-label="书房控制中心"
+                onMouseDown={(event) => event.stopPropagation()}
+              >
+                <header>
+                  <div>
+                    <p>Control Center</p>
+                    <h3>书房控制中心</h3>
+                  </div>
+                  <SlidersHorizontal size={15} />
+                </header>
+                <div className="v3-cc-toggles">
+                  <button
+                    type="button"
+                    className={`v3-cc-tile ${ambientEffects.enabled ? "active" : ""}`}
+                    onClick={() => setAmbientEffects({ ...ambientEffects, enabled: !ambientEffects.enabled })}
+                  >
+                    <Wand2 size={15} />
+                    <span>氛围特效</span>
+                    <small>{ambientEffects.enabled ? "已开启" : "已关闭"}</small>
+                  </button>
+                  <button
+                    type="button"
+                    className={`v3-cc-tile ${ambientEffects.enabled && ambientEffects.particles ? "active" : ""}`}
+                    disabled={!ambientEffects.enabled}
+                    onClick={() => setAmbientEffects({ ...ambientEffects, particles: !ambientEffects.particles })}
+                  >
+                    <Sparkles size={15} />
+                    <span>环境粒子</span>
+                    <small>{ambientEffects.particles ? "飘落中" : "已暂停"}</small>
+                  </button>
+                  <button
+                    type="button"
+                    className={`v3-cc-tile ${sidebarAutoHide ? "active" : ""}`}
+                    onClick={() => {
+                      const next = !sidebarAutoHide;
+                      setSidebarAutoHide(next);
+                      notifyToast(next ? "已开启侧栏边缘自动呼出" : "已恢复常驻悬浮侧栏", "info", 2200);
+                    }}
+                  >
+                    <PanelLeftClose size={15} />
+                    <span>自动隐藏侧栏</span>
+                    <small>{sidebarAutoHide ? "移至左缘呼出" : "常驻显示"}</small>
+                  </button>
+                  <button
+                    type="button"
+                    className="v3-cc-tile"
+                    onClick={() => {
+                      setControlOpen(false);
+                      toggleFull();
+                    }}
+                  >
+                    <Maximize size={15} />
+                    <span>沉浸全屏</span>
+                    <small>快捷键 F11</small>
+                  </button>
+                </div>
+                <div className="v3-cc-section">
+                  <span><Type size={13} /> 排印字体方案</span>
+                  <div className="v3-font-pills">
+                    {FONT_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        className={fontPreset === preset.id ? "active" : ""}
+                        onClick={() => setFontPreset(preset.id)}
+                        title={preset.subtitle}
+                      >
+                        {preset.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {location.pathname === "/" && (
+                  <button
+                    type="button"
+                    className="v3-cc-layout-btn"
+                    onClick={() => {
+                      setControlOpen(false);
+                      window.dispatchEvent(new Event("pretend:edit-home-layout"));
+                    }}
+                  >
+                    <PanelsTopLeft size={15} />
+                    <span>编辑首页实时布局</span>
+                    <ChevronRight size={14} />
+                  </button>
+                )}
               </section>
             </div>
           </OverlayPortal>
@@ -343,7 +490,39 @@ export function AppShell() {
     state: unknown;
     expiresAt: number;
   } | null>(null);
-  const { reduceMotion, nickname, avatar, appearance, themeSkin, ambientEffects, assistantSettings } = usePreferences();
+  const {
+    reduceMotion,
+    nickname,
+    avatar,
+    appearance,
+    themeSkin,
+    ambientEffects,
+    assistantSettings,
+    fontPreset,
+    sidebarAutoHide,
+  } = usePreferences();
+  const [sidebarPeek, setSidebarPeek] = useState(false);
+  const peekHideTimer = useRef<number | null>(null);
+  const showSidebarPeek = () => {
+    if (peekHideTimer.current !== null) {
+      window.clearTimeout(peekHideTimer.current);
+      peekHideTimer.current = null;
+    }
+    setSidebarPeek(true);
+  };
+  const scheduleHideSidebarPeek = () => {
+    if (peekHideTimer.current !== null) window.clearTimeout(peekHideTimer.current);
+    peekHideTimer.current = window.setTimeout(() => {
+      setSidebarPeek(false);
+      peekHideTimer.current = null;
+    }, 220);
+  };
+  useEffect(() => {
+    if (!sidebarAutoHide) setSidebarPeek(false);
+    return () => {
+      if (peekHideTimer.current !== null) window.clearTimeout(peekHideTimer.current);
+    };
+  }, [sidebarAutoHide]);
   const { notes } = useLibrary();
   const mascotDockedLeft =
     assistantSettings.enabled &&
@@ -365,7 +544,7 @@ export function AppShell() {
         await document.documentElement.requestFullscreen();
       }
     } catch (error) {
-      window.alert("无法切换全屏：" + String(error));
+      notifyToast("无法切换全屏：" + String(error), "error");
     } finally {
       changing.current = false;
     }
@@ -451,9 +630,12 @@ export function AppShell() {
 
   return (
     <div
-      className={`app ${collapsed ? "sidebar-collapsed" : ""} ${reduceMotion ? "reduce-motion" : ""} ${mascotDockedLeft ? "mascot-docked-left" : ""} density-${appearance.density}`}
+      className={`app ${collapsed ? "sidebar-collapsed" : ""} ${reduceMotion ? "reduce-motion" : ""} ${mascotDockedLeft ? "mascot-docked-left" : ""} ${sidebarPeek ? "sidebar-peek" : ""} density-${appearance.density}`}
       data-immersive={immersive}
       data-theme-skin={themeSkin}
+      data-theme-mode={themeSkinMode(themeSkin)}
+      data-font-preset={fontPreset}
+      data-sidebar-autohide={sidebarAutoHide ? "true" : "false"}
       data-ambient={ambientEffects.enabled ? "on" : "off"}
       data-glow={ambientEffects.enabled && ambientEffects.glow && !reduceMotion}
       data-transitions={ambientEffects.enabled && ambientEffects.transitions && !reduceMotion}
@@ -462,8 +644,17 @@ export function AppShell() {
       <AmbientBackdrop />
       <TitleBar toggleFull={toggleFull} />
       {immersive && <button className="exit-immersive" onClick={toggleFull} title="退出全屏 F11" aria-label="退出全屏"><Minimize size={16} /></button>}
+      {sidebarAutoHide && !immersive && (
+        <div
+          className="v3-sidebar-edge-sensor"
+          aria-hidden="true"
+          onMouseEnter={showSidebarPeek}
+        />
+      )}
       <aside
         className="sidebar"
+        onMouseEnter={sidebarAutoHide ? showSidebarPeek : undefined}
+        onMouseLeave={sidebarAutoHide ? scheduleHideSidebarPeek : undefined}
         onPointerDownCapture={releaseTextInteraction}
         onDragStart={(event) => event.preventDefault()}
       >
@@ -629,6 +820,7 @@ export function AppShell() {
       )}
       <StudyAssistant />
       <CommandCenter />
+      <ToastHost />
     </div>
   );
 }
